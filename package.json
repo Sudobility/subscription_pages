@@ -1,6 +1,6 @@
 {
   "name": "@sudobility/subscription_pages",
-  "version": "0.0.122",
+  "version": "0.0.123",
   "description": "Subscription page components for React web applications",
   "type": "module",
   "main": "dist/index.js",
@@ -32,7 +32,7 @@
     "@sudobility/subscription_lib": "^0.0.72",
     "@sudobility/types": "^1.11.3",
     "@sudobility/design": "^1.1.72",
-    "@sudobility/components": "^5.3.80",
+    "@sudobility/components": "^5.3.81",
     "@sudobility/di": "^1.5.92",
     "@sudobility/auth_lib": "^0.0.135"
   },
@@ -71,6 +71,6 @@
     "url": "https://github.com/Sudobility/subscription_pages.git"
   },
   "dependencies": {
-    "@sudobility/components": "^5.3.80"
+    "@sudobility/components": "^5.3.81"
   }
 }
