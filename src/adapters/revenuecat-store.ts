@@ -3,13 +3,11 @@
  * `react-native-purchases`).
  *
  * The backend `createRevenueCatAdapter` uses on iOS, Android and macOS (see
- * ./revenuecat.ts). Not exported on its own. The native SDK is `require`d on
- * first use inside a `try`, so it stays optional: Metro bundles it only where
- * it is installed, and in a browser (no `require`) it reads as unavailable.
+ * ./revenuecat.ts). Not exported on its own. The native SDK is loaded on
+ * first use through ./purchases-sdk, which is platform-split: the native file
+ * `require`s it (optional peer), and the web file reports it unavailable, so
+ * web bundles never reference react-native-purchases.
  */
-
-// The literal `require` is what Metro bundles; there is none in a browser.
-declare const require: (id: string) => any;
 
 import type {
   AdapterCustomerInfo,
@@ -21,6 +19,7 @@ import type {
   AdapterPurchaseResult,
   SubscriptionAdapter,
 } from '@sudobility/subscription_lib';
+import { loadPurchasesSdk, type PurchasesSDK } from './purchases-sdk';
 
 /** Options for {@link createStoreAdapter}. */
 interface StoreAdapterOptions {
@@ -34,7 +33,6 @@ interface StoreAdapterOptions {
 }
 
 // RevenueCat RN SDK types - using any since module may not be installed
-type PurchasesSDK = any;
 type RNPackage = any;
 type RNOffering = any;
 type RNEntitlementInfo = any;
@@ -51,11 +49,7 @@ let configured = false;
  */
 function getPurchases(): PurchasesSDK | null {
   if (!Purchases) {
-    try {
-      Purchases = require('react-native-purchases').default;
-    } catch (e) {
-      console.warn('[subscription] react-native-purchases not available:', e);
-    }
+    Purchases = loadPurchasesSdk();
   }
   return Purchases;
 }
