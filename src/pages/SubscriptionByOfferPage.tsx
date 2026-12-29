@@ -450,7 +450,7 @@ export function SubscriptionByOfferPage({
       title={title}
       className={className}
       variant='cta'
-      error={displayError ?? undefined}
+      error={displayError}
       currentStatus={currentStatusConfig}
       freeTileConfig={isFreeSelected ? getFreeTileConfig() : undefined}
       aboveProducts={

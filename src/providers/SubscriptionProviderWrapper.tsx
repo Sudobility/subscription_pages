@@ -6,15 +6,9 @@
  * bills through the store or the web as the device does).
  */
 
+import { type ReactNode, useEffect, useRef } from 'react';
 import {
-  type ComponentProps,
-  type ComponentType,
-  type ReactNode,
-  useEffect,
-  useRef,
-} from 'react';
-import {
-  SubscriptionProvider as ContractSubscriptionProvider,
+  SubscriptionProvider,
   useSubscriptionContext,
 } from '@sudobility/ui/components/subscription';
 import { useAuthUser } from '@sudobility/auth_lib/auth-js';
@@ -25,16 +19,6 @@ import { InfoType } from '@sudobility/types';
 import { refreshSubscription } from '@sudobility/subscription_lib';
 import { setRevenueCatUser, clearRevenueCatUser } from '../adapters';
 import { SafeSubscriptionContext } from './SafeSubscriptionContext';
-
-// Contract gap: both platforms' SubscriptionProvider take
-// `onError(error: Error)`, but the ui contract generator drops a callback
-// whose parameter is not a primitive. Widen the contract type by that one
-// prop until the contract carries it.
-const SubscriptionProvider = ContractSubscriptionProvider as ComponentType<
-  ComponentProps<typeof ContractSubscriptionProvider> & {
-    onError?: (error: Error) => void;
-  }
->;
 
 interface SubscriptionProviderWrapperProps {
   children: ReactNode;

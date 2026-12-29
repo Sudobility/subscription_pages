@@ -345,7 +345,7 @@ export function SubscriptionByDurationPage({
       title={title}
       className={className}
       variant='cta'
-      error={displayError ?? undefined}
+      error={displayError}
       currentStatus={currentStatusConfig}
       freeTileConfig={getFreeTileConfig()}
       aboveProducts={
