@@ -1,21 +1,24 @@
 /**
  * SubscriptionByDurationPage
  *
- * Subscription page that groups packages by billing duration (monthly, yearly, etc.).
- * Uses a SegmentedControl to switch between durations.
+ * Subscription page that groups packages by billing duration (monthly,
+ * yearly, etc.) and uses a SegmentedControl to switch between durations.
+ * One source for web and React Native, built from `@sudobility/ui`.
  */
 
-import { useState } from 'react';
-import {
+import { useState, useEffect } from 'react';
+import { Row, Text, openUrl } from '@sudobility/ui/components';
+import type {
   SubscriptionPlatform,
-  type SubscriptionPeriod,
-  type NetworkClient,
+  SubscriptionPeriod,
+  NetworkClient,
 } from '@sudobility/types';
 import {
   usePackagesByDuration,
   useUserSubscription,
   useBackendSubscription,
   useIsUserSubscribable,
+  isSubscriptionNativeIap,
   getSubscriptionInstance,
   refreshSubscription,
 } from '@sudobility/subscription_lib';
@@ -24,9 +27,10 @@ import {
   SubscriptionLayout,
   SubscriptionTile,
   SegmentedControl,
-} from '@sudobility/components/subscription';
-import type { FreeTileConfig } from '@sudobility/components/subscription';
+  type FreeTileConfig,
+} from '@sudobility/ui/components/subscription';
 import { CrossPlatformSubscriptionInfo } from '../components/CrossPlatformSubscriptionInfo';
+import { getCurrentSubscriptionPlatform } from './currentPlatform';
 
 export interface SubscriptionByDurationPageProps {
   /** Callback when user needs to navigate to login. offerId and packageId are passed when a specific package CTA is clicked. */
@@ -45,9 +49,13 @@ export interface SubscriptionByDurationPageProps {
   freeFeatures?: string[];
   /** Custom title for the page */
   title?: string;
-  /** Additional CSS classes */
+  /** Additional class names (Tailwind; NativeWind on React Native) */
   className?: string;
-  /** Current platform (defaults to Web) */
+  /**
+   * Current platform. Defaults to the platform the app is running on
+   * (`UI_PLATFORM`: Web in a browser; iOS, Android, macOS; Windows bills
+   * as Web).
+   */
   currentPlatform?: SubscriptionPlatform;
   /** Network client for backend subscription fetch */
   networkClient?: NetworkClient;
@@ -58,8 +66,8 @@ export interface SubscriptionByDurationPageProps {
   /** Include sandbox purchases */
   testMode?: boolean;
   /**
-   * Translation function for localizing labels.
-   * Falls back to the fallback string if not provided.
+   * Translation function for localizing labels. Falls back to the fallback
+   * string if not provided.
    */
   t?: (key: string, fallback: string) => string;
 }
@@ -74,7 +82,7 @@ export function SubscriptionByDurationPage({
   freeFeatures,
   title = 'Choose Your Plan',
   className,
-  currentPlatform = SubscriptionPlatform.Web,
+  currentPlatform = getCurrentSubscriptionPlatform(),
   networkClient,
   baseUrl,
   token,
@@ -85,7 +93,8 @@ export function SubscriptionByDurationPage({
     translate ? translate(key, fallback) : fallback;
 
   // Whether this user can start a subscription purchase — the single source of
-  // truth (subscription_lib). On web billing this is a logged-in real account.
+  // truth (subscription_lib), derived from the userId and whether the adapter
+  // bills through native IAP. All subscription options gate on this.
   const isUserSubscribable = useIsUserSubscribable();
 
   const {
@@ -93,6 +102,7 @@ export function SubscriptionByDurationPage({
     availableDurations,
     isLoading: isLoadingPackages,
     error: packagesError,
+    refetch: refetchPackages,
   } = usePackagesByDuration();
 
   const {
@@ -101,14 +111,45 @@ export function SubscriptionByDurationPage({
     error: subscriptionError,
   } = useUserSubscription({ userId, userEmail });
 
-  // Backend subscription for platform detection
-  const hasBackendConfig = !!(networkClient && baseUrl && token && userId);
+  // Ordering fix for store billing (see SubscriptionByOfferPage): the store
+  // adapter returns no offerings until an app-user id is set, and the packages
+  // hook can fire before `useUserSubscription` sets it. Once the subscription
+  // load settles, refetch if the durations came back empty. (Web billing
+  // loads offerings anonymously, so there the first load already has them.)
+  useEffect(() => {
+    if (
+      !isLoadingSubscription &&
+      availableDurations.length === 0 &&
+      !packagesError
+    ) {
+      refetchPackages();
+    }
+  }, [
+    isLoadingSubscription,
+    availableDurations.length,
+    packagesError,
+    refetchPackages,
+  ]);
+
+  // Backend subscription for platform detection. Only fetch when the user can
+  // actually own a subscription (`isUserSubscribable`): any real account, plus
+  // an anonymous guest on native IAP — never an anonymous guest on web
+  // billing, whom the backend rejects. On native IAP the guest's token is
+  // admitted by passing `nativeIap`, so a guest's own purchase is returned.
+  const nativeIap = isSubscriptionNativeIap();
+  const hasBackendConfig = !!(
+    networkClient &&
+    baseUrl &&
+    token &&
+    userId &&
+    isUserSubscribable
+  );
   const backendSub = useBackendSubscription(
     networkClient ?? ({} as NetworkClient),
     baseUrl ?? '',
     token ?? '',
     userId ?? '',
-    { testMode, enabled: hasBackendConfig }
+    { testMode, enabled: hasBackendConfig, nativeIap }
   );
 
   const subscriptionPlatform = backendSub.data?.platform ?? null;
@@ -147,11 +188,11 @@ export function SubscriptionByDurationPage({
   const getFreeTileConfig = (): FreeTileConfig | undefined => {
     if (!isUserSubscribable) {
       return {
-        title: 'Free',
+        title: loc('free', 'Free'),
         price: '$0',
         features: freeFeatures ?? [],
         ctaButton: {
-          label: 'Try it for Free',
+          label: loc('try_for_free', 'Try it for Free'),
           onClick: onNavigateToLogin,
         },
       };
@@ -160,18 +201,18 @@ export function SubscriptionByDurationPage({
     const hasSubscription = subscription?.isActive && subscription.packageId;
 
     if (!hasSubscription) {
-      // Logged in, no subscription - free is current plan, no CTA
+      // No active subscription - free is the current plan, no CTA
       return {
-        title: 'Free',
+        title: loc('free', 'Free'),
         price: '$0',
         features: freeFeatures ?? [],
-        topBadge: { text: 'Current', color: 'blue' },
+        topBadge: { text: loc('current', 'Current'), color: 'blue' },
       };
     }
 
-    // Logged in with subscription - offer to manage
+    // Has a subscription - offer to manage
     return {
-      title: 'Free',
+      title: loc('free', 'Free'),
       price: '$0',
       features: freeFeatures ?? [],
     };
@@ -179,14 +220,15 @@ export function SubscriptionByDurationPage({
 
   const openManagementUrl = () => {
     if (subscription?.managementUrl) {
-      window.open(subscription.managementUrl, '_blank');
+      // A new tab on the web; the system browser or store on React Native.
+      void openUrl(subscription.managementUrl);
     }
   };
 
   const getPaidTileCta = (pkg: PackageWithOffer) => {
     if (!isUserSubscribable) {
       return {
-        label: 'Log in to Continue',
+        label: loc('login_to_continue', 'Log in to Continue'),
         onClick: () => onNavigateToLogin(pkg.offerId, pkg.package.packageId),
       };
     }
@@ -199,13 +241,15 @@ export function SubscriptionByDurationPage({
     if (hasSubscription) {
       // All CTAs go to management URL when subscribed
       return {
-        label: isCurrentPlan ? 'Manage Subscription' : 'Change Subscription',
+        label: isCurrentPlan
+          ? loc('manage_subscription', 'Manage Subscription')
+          : loc('change_subscription', 'Change Subscription'),
         onClick: openManagementUrl,
       };
     }
 
     return {
-      label: 'Subscribe',
+      label: loc('subscribe', 'Subscribe'),
       onClick: () => handlePurchase(pkg.package.packageId, pkg.offerId),
     };
   };
@@ -213,7 +257,9 @@ export function SubscriptionByDurationPage({
   if (isLoading) {
     return (
       <SubscriptionLayout title={title} className={className} variant='cta'>
-        <p>Loading subscription plans...</p>
+        <Text color='muted'>
+          {loc('loading_plans', 'Loading subscription plans...')}
+        </Text>
       </SubscriptionLayout>
     );
   }
@@ -233,7 +279,8 @@ export function SubscriptionByDurationPage({
 
   const displayError = purchaseError ?? (error ? error.message : null);
 
-  // Shown whenever an active subscription exists, independent of login.
+  // An active subscription is shown whenever one exists; it does not depend on
+  // `isLoggedIn` (an anonymous IAP user has a userId and can hold one).
   const currentStatusConfig =
     subscription?.isActive && subscription.packageId
       ? {
@@ -298,23 +345,23 @@ export function SubscriptionByDurationPage({
       title={title}
       className={className}
       variant='cta'
-      error={displayError}
+      error={displayError ?? undefined}
       currentStatus={currentStatusConfig}
       freeTileConfig={getFreeTileConfig()}
       aboveProducts={
         availableDurations.length > 1 ? (
-          <div className='flex justify-center mb-6'>
+          <Row justify='center' className='mb-6'>
             <SegmentedControl
               options={availableDurations.map(d => ({
                 value: d,
-                label: d.charAt(0).toUpperCase() + d.slice(1),
+                label: loc(d, d.charAt(0).toUpperCase() + d.slice(1)),
               }))}
               value={activeDuration ?? availableDurations[0]}
               onChange={value =>
                 setSelectedDuration(value as SubscriptionPeriod)
               }
             />
-          </div>
+          </Row>
         ) : undefined
       }
     >
@@ -346,7 +393,7 @@ export function SubscriptionByDurationPage({
             features={features}
             isSelected={false}
             onSelect={() => {}}
-            isCurrentPlan={isCurrentPlan}
+            isCurrentPlan={!!isCurrentPlan}
             ctaButton={cta}
             disabled={isPurchasing}
           />

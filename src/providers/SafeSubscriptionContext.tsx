@@ -1,12 +1,16 @@
 /**
  * Safe Subscription Context
  *
- * Provides a context that can be safely used even when subscription
+ * Provides a context that can be safely used even when the subscription
  * provider isn't loaded yet. Returns stub values for unauthenticated users.
+ * The value is the `SubscriptionContextValue` the subscription provider of
+ * `@sudobility/ui/components/subscription` publishes on every platform.
  */
 
 import { createContext, useContext } from 'react';
-import type { SubscriptionContextValue } from '@sudobility/components/subscription';
+import type { SubscriptionContextValue } from '@sudobility/ui/components/subscription';
+
+export type { SubscriptionContextValue };
 
 /**
  * Stub subscription value for unauthenticated users or when

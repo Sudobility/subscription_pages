@@ -1,11 +1,17 @@
+/**
+ * `@sudobility/subscription_pages`: one source for web and React Native.
+ * `LazySubscriptionProvider` (needs `@sudobility/auth_lib`) is at
+ * `@sudobility/subscription_pages/firebase`.
+ */
 export {
   SubscriptionByDurationPage,
   type SubscriptionByDurationPageProps,
   SubscriptionByOfferPage,
   type SubscriptionByOfferPageProps,
+  getCurrentSubscriptionPlatform,
 } from './pages';
 
-// Web RevenueCat adapter (implements subscription_lib's SubscriptionAdapter).
+// RevenueCat adapter (implements subscription_lib's SubscriptionAdapter).
 // Inject via initializeSubscription({ adapter: createRevenueCatAdapter() }).
 export {
   configureRevenueCatAdapter,
@@ -13,13 +19,21 @@ export {
   setRevenueCatUser,
   clearRevenueCatUser,
   hasRevenueCatUser,
+  defaultRevenueCatStore,
+  type RevenueCatStore,
+  type RevenueCatAdapterOptions,
+  type RevenueCatConfigureOptions,
+  configureRevenueCatRNAdapter,
+  createRevenueCatRNAdapter,
+  setRevenueCatRNUser,
+  clearRevenueCatRNUser,
+  hasRevenueCatRNUser,
+  type RevenueCatRNAdapterOptions,
 } from './adapters';
 
-// Auth-aware subscription providers (moved here from building_blocks so that
-// building_blocks keeps no dependency on subscription_lib / subscription_pages).
 export {
   SafeSubscriptionContext,
   STUB_SUBSCRIPTION_VALUE,
   useSafeSubscription,
-  LazySubscriptionProvider,
+  type SubscriptionContextValue,
 } from './providers';

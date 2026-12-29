@@ -1,27 +1,37 @@
 /**
  * SubscriptionByOfferPage
  *
- * Subscription page that organizes packages by offering.
- * Uses a SegmentedControl to switch between offerings (with a 'Free' option).
+ * Organizes packages by offering: a SegmentedControl switches between
+ * offerings (with a 'Free' option). One source for web and React Native,
+ * built from `@sudobility/ui`.
  *
  * - Free tab: shows a free-tier tile
  * - Paid offering tabs: shows an offering description area (via callback),
  *   followed by a list of duration options with savings and price CTAs.
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import {
+  Button,
+  Column,
+  FadeInUp,
+  Row,
+  Text,
+  cn,
+  openUrl,
+} from '@sudobility/ui/components';
+import type {
   SubscriptionPlatform,
-  type SubscriptionPeriod,
-  type NetworkClient,
+  SubscriptionPeriod,
+  NetworkClient,
 } from '@sudobility/types';
-import { colors, ui } from '@sudobility/design';
 import {
   useAllOfferings,
   useOfferingPackages,
   useUserSubscription,
   useBackendSubscription,
   useIsUserSubscribable,
+  isSubscriptionNativeIap,
   getSubscriptionInstance,
   refreshSubscription,
   periodToMonths,
@@ -30,9 +40,10 @@ import type { SubscriptionPackage } from '@sudobility/subscription_lib';
 import {
   SubscriptionLayout,
   SegmentedControl,
-} from '@sudobility/components/subscription';
-import type { FreeTileConfig } from '@sudobility/components/subscription';
+  type FreeTileConfig,
+} from '@sudobility/ui/components/subscription';
 import { CrossPlatformSubscriptionInfo } from '../components/CrossPlatformSubscriptionInfo';
+import { getCurrentSubscriptionPlatform } from './currentPlatform';
 
 export interface SubscriptionByOfferPageProps {
   /** Callback when user needs to navigate to login. offerId and packageId are passed when a specific package CTA is clicked. */
@@ -47,9 +58,13 @@ export interface SubscriptionByOfferPageProps {
   freeFeatures?: string[];
   /** Custom title for the page */
   title?: string;
-  /** Additional CSS classes */
+  /** Additional class names (Tailwind; NativeWind on React Native) */
   className?: string;
-  /** Current platform (defaults to Web) */
+  /**
+   * Current platform. Defaults to the platform the app is running on
+   * (`UI_PLATFORM`: Web in a browser; iOS, Android, macOS; Windows bills
+   * as Web).
+   */
   currentPlatform?: SubscriptionPlatform;
   /** Network client for backend subscription fetch */
   networkClient?: NetworkClient;
@@ -69,14 +84,24 @@ export interface SubscriptionByOfferPageProps {
   /**
    * Render content describing what an offering includes.
    * Called with the offering identifier (e.g. "basic", "premium").
-   * Return a list of strings or React elements shown in a styled container.
    */
-  renderOfferingContent?: (offerId: string) => React.ReactNode;
+  renderOfferingContent?: (offerId: string) => ReactNode;
   /**
    * If set, automatically select the specified offering on mount.
    * Must match an offering identifier from RevenueCat.
    */
   initialOfferId?: string;
+}
+
+/**
+ * What `renderOfferingContent` returned. A bare string (or number) is put in
+ * a `Text`: React Native renders text only inside one.
+ */
+function OfferingContent({ children }: { children: ReactNode }) {
+  if (typeof children === 'string' || typeof children === 'number') {
+    return <Text>{children}</Text>;
+  }
+  return <>{children}</>;
 }
 
 /** Capitalize first letter fallback */
@@ -94,8 +119,8 @@ const PERIOD_LABELS: Record<SubscriptionPeriod, string> = {
 };
 
 /**
- * Calculate savings percentage of a package relative to a base (shortest) package.
- * Compares the monthly cost of each.
+ * Calculate savings percentage of a package relative to a base (shortest)
+ * package. Compares the monthly cost of each.
  */
 function calcSavingsPercent(
   basePkg: SubscriptionPackage,
@@ -129,7 +154,7 @@ export function SubscriptionByOfferPage({
   freeFeatures,
   title = 'Choose Your Plan',
   className,
-  currentPlatform = SubscriptionPlatform.Web,
+  currentPlatform = getCurrentSubscriptionPlatform(),
   networkClient,
   baseUrl,
   token,
@@ -143,13 +168,14 @@ export function SubscriptionByOfferPage({
 
   // Whether this user can start a subscription purchase — the single source of
   // truth (subscription_lib), derived from the userId and whether the adapter
-  // bills through native IAP. On web billing this is a logged-in real account.
+  // bills through native IAP. All subscription options gate on this.
   const isUserSubscribable = useIsUserSubscribable();
 
   const {
     offerings,
     isLoading: isLoadingOfferings,
     error: offeringsError,
+    refetch: refetchOfferings,
   } = useAllOfferings();
 
   const {
@@ -158,14 +184,42 @@ export function SubscriptionByOfferPage({
     error: subscriptionError,
   } = useUserSubscription({ userId, userEmail });
 
-  // Backend subscription for platform detection
-  const hasBackendConfig = !!(networkClient && baseUrl && token && userId);
+  // Ordering fix for store billing (web billing loads offerings anonymously,
+  // so there the first load already has them): the store adapter returns no
+  // offerings until an app-user id is set, and `useAllOfferings` can fire
+  // before `useUserSubscription` has set it. Once the subscription load
+  // settles (the user is now set in the adapter), refetch offerings if they
+  // came back empty.
+  useEffect(() => {
+    if (!isLoadingSubscription && offerings.length === 0 && !offeringsError) {
+      refetchOfferings();
+    }
+  }, [
+    isLoadingSubscription,
+    offerings.length,
+    offeringsError,
+    refetchOfferings,
+  ]);
+
+  // Backend subscription for platform detection. Only fetch when the user can
+  // actually own a subscription (`isUserSubscribable`): that is any real
+  // account, plus an anonymous guest on native IAP — never an anonymous guest
+  // on web billing, whom the backend rejects. On native IAP the guest's token
+  // is admitted by passing `nativeIap`, so a guest's own purchase is returned.
+  const nativeIap = isSubscriptionNativeIap();
+  const hasBackendConfig = !!(
+    networkClient &&
+    baseUrl &&
+    token &&
+    userId &&
+    isUserSubscribable
+  );
   const backendSub = useBackendSubscription(
     networkClient ?? ({} as NetworkClient),
     baseUrl ?? '',
     token ?? '',
     userId ?? '',
-    { testMode, enabled: hasBackendConfig }
+    { testMode, enabled: hasBackendConfig, nativeIap }
   );
 
   const subscriptionPlatform = backendSub.data?.platform ?? null;
@@ -185,22 +239,6 @@ export function SubscriptionByOfferPage({
 
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [isPurchasing, setIsPurchasing] = useState(false);
-
-  // Animate content when switching offerings
-  const contentRef = useRef<HTMLDivElement>(null);
-  const prevSegmentRef = useRef(selectedSegment);
-  useEffect(() => {
-    if (prevSegmentRef.current !== selectedSegment && contentRef.current) {
-      contentRef.current.animate?.(
-        [
-          { opacity: 0, transform: 'translateY(8px)' },
-          { opacity: 1, transform: 'translateY(0)' },
-        ],
-        { duration: 200, easing: 'ease-out' }
-      );
-      prevSegmentRef.current = selectedSegment;
-    }
-  }, [selectedSegment]);
 
   // Always call useOfferingPackages (hooks can't be conditional).
   // Pass `offerings` to avoid a stale duplicate useAllOfferings instance.
@@ -248,6 +286,10 @@ export function SubscriptionByOfferPage({
   const basePkg = packages[0] ?? null;
 
   const getFreeTileConfig = (): FreeTileConfig | undefined => {
+    // When the user cannot subscribe yet (web billing and not signed in), the
+    // free tile invites them to sign in. On IAP a user with a userId can
+    // subscribe, so this is skipped and they are already on the free plan
+    // (handled below).
     if (!isUserSubscribable) {
       return {
         title: loc('free', 'Free'),
@@ -263,7 +305,7 @@ export function SubscriptionByOfferPage({
     const hasSubscription = subscription?.isActive && subscription.packageId;
 
     if (!hasSubscription) {
-      // Logged in, no subscription - free is current plan, no CTA
+      // No active subscription - free is the current plan, no CTA
       return {
         title: loc('free', 'Free'),
         price: '$0',
@@ -272,7 +314,7 @@ export function SubscriptionByOfferPage({
       };
     }
 
-    // Logged in with subscription - no special free tile CTA
+    // Has a subscription - no special free tile CTA
     return {
       title: loc('free', 'Free'),
       price: '$0',
@@ -282,13 +324,16 @@ export function SubscriptionByOfferPage({
 
   const openManagementUrl = () => {
     if (subscription?.managementUrl) {
-      window.open(subscription.managementUrl, '_blank');
+      // A new tab on the web; the system browser or store on React Native.
+      void openUrl(subscription.managementUrl);
     }
   };
 
   const getCtaLabel = (pkg: SubscriptionPackage): string => {
-    if (!isUserSubscribable)
+    // Can't subscribe yet (web billing and not signed in): invite sign-in.
+    if (!isUserSubscribable) {
       return loc('login_to_continue', 'Log in to Continue');
+    }
     const hasSubscription = subscription?.isActive && subscription.packageId;
     if (hasSubscription) {
       const isCurrentPlan =
@@ -301,21 +346,26 @@ export function SubscriptionByOfferPage({
     return loc('subscribe', 'Subscribe');
   };
 
-  const getCtaAction = (pkg: SubscriptionPackage, _offerId: string) => {
-    if (!isUserSubscribable)
-      return () => onNavigateToLogin(_offerId, pkg.packageId);
+  const getCtaAction = (pkg: SubscriptionPackage, offerId: string) => {
+    // Can't subscribe yet (web billing and not signed in): route to sign-in.
+    // On IAP a user with a userId subscribes directly via handlePurchase.
+    if (!isUserSubscribable) {
+      return () => onNavigateToLogin(offerId, pkg.packageId);
+    }
     const hasSubscription = subscription?.isActive && subscription.packageId;
     if (hasSubscription) {
       // All CTAs go to management URL when subscribed
       return openManagementUrl;
     }
-    return () => handlePurchase(pkg.packageId, _offerId);
+    return () => handlePurchase(pkg.packageId, offerId);
   };
 
   if (isLoading) {
     return (
       <SubscriptionLayout title={title} className={className} variant='cta'>
-        <p>{loc('loading_plans', 'Loading subscription plans...')}</p>
+        <Text color='muted'>
+          {loc('loading_plans', 'Loading subscription plans...')}
+        </Text>
       </SubscriptionLayout>
     );
   }
@@ -335,8 +385,9 @@ export function SubscriptionByOfferPage({
 
   const displayError = purchaseError ?? (error ? error.message : null);
 
-  // An active subscription is shown whenever one exists; it does not depend on
-  // login (an anonymous IAP user can hold one).
+  // An active subscription is shown whenever one exists. It does not depend on
+  // `isLoggedIn`: on IAP platforms an anonymous (not "logged in") user still has
+  // a userId and can hold an active subscription, which must be reflected here.
   const currentStatusConfig =
     subscription?.isActive && subscription.packageId
       ? {
@@ -399,94 +450,102 @@ export function SubscriptionByOfferPage({
       title={title}
       className={className}
       variant='cta'
-      error={displayError}
+      error={displayError ?? undefined}
       currentStatus={currentStatusConfig}
       freeTileConfig={isFreeSelected ? getFreeTileConfig() : undefined}
       aboveProducts={
         segmentOptions.length > 1 ? (
-          <div className='flex justify-center mb-6'>
+          <Row justify='center' className='mb-6'>
             <SegmentedControl
               options={segmentOptions}
               value={selectedSegment}
               onChange={setSelectedSegment}
             />
-          </div>
+          </Row>
         ) : undefined
       }
     >
-      {/* Offering content + duration list for paid offerings */}
+      {/* Offering content + duration list for paid offerings. Keyed by
+          the offering, so switching offerings fades the new one in. */}
       {!isFreeSelected && (
-        <div ref={contentRef} className='col-span-full space-y-6'>
-          {/* Offering description area */}
-          {renderOfferingContent && (
-            <div
-              className={`rounded-xl border p-5 ${colors.component.card.default.base} ${colors.component.card.default.dark}`}
-            >
-              {renderOfferingContent(selectedSegment)}
-            </div>
-          )}
+        <FadeInUp key={selectedSegment} className='col-span-full'>
+          <Column spacing='lg'>
+            {/* Offering description area */}
+            {renderOfferingContent && (
+              <Column
+                spacing='none'
+                className='rounded-xl border border-border bg-card p-5'
+              >
+                <OfferingContent>
+                  {renderOfferingContent(selectedSegment)}
+                </OfferingContent>
+              </Column>
+            )}
 
-          {/* Duration options list */}
-          <div className='space-y-3'>
-            {packages.map(pkg => {
-              const period = pkg.product?.period;
-              const periodLabel = period
-                ? loc(period, PERIOD_LABELS[period] ?? capitalize(period))
-                : pkg.name;
-              const isCurrentPlan =
-                subscription?.isActive &&
-                subscription.packageId === pkg.packageId &&
-                subscription.offeringId === selectedSegment;
-              const savings =
-                basePkg && pkg.packageId !== basePkg.packageId
-                  ? calcSavingsPercent(basePkg, pkg)
-                  : null;
-              const ctaLabel = getCtaLabel(pkg);
-              const ctaAction = getCtaAction(pkg, selectedSegment);
-              const priceStr = pkg.product?.priceString ?? '$0';
+            {/* Duration options list */}
+            <Column spacing='md'>
+              {packages.map(pkg => {
+                const period = pkg.product?.period;
+                const periodLabel = period
+                  ? loc(period, PERIOD_LABELS[period] ?? capitalize(period))
+                  : pkg.name;
+                const isCurrentPlan =
+                  subscription?.isActive &&
+                  subscription.packageId === pkg.packageId &&
+                  subscription.offeringId === selectedSegment;
+                const savings =
+                  basePkg && pkg.packageId !== basePkg.packageId
+                    ? calcSavingsPercent(basePkg, pkg)
+                    : null;
+                const ctaLabel = getCtaLabel(pkg);
+                const ctaAction = getCtaAction(pkg, selectedSegment);
+                const priceStr = pkg.product?.priceString ?? '$0';
 
-              return (
-                <div
-                  key={pkg.packageId}
-                  className={
-                    'flex items-center justify-between rounded-xl p-4 transition-all ' +
-                    (isCurrentPlan
-                      ? `border-2 ${colors.component.alert.info.base} ${colors.component.alert.info.dark}`
-                      : `border ${colors.component.card.default.base} ${colors.component.card.default.dark}`)
-                  }
-                >
-                  {/* Left: duration title + savings subtitle */}
-                  <div className='min-w-0 flex-1'>
-                    <p className='text-base font-semibold text-foreground'>
-                      {periodLabel}
-                    </p>
-                    {savings !== null ? (
-                      <p className={`text-sm ${ui.text.success}`}>
-                        {loc('save_percent', `Save ${savings}%`).replace(
-                          '{{percent}}',
-                          String(savings)
-                        )}
-                      </p>
-                    ) : isCurrentPlan ? (
-                      <p className={`text-sm ${ui.text.info}`}>
-                        {loc('current_plan', 'Current Plan')}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  {/* Right: price CTA button */}
-                  <button
-                    onClick={ctaAction}
-                    disabled={isPurchasing || !ctaAction}
-                    className={`ml-4 flex-shrink-0 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${colors.component.button.primary.base} ${colors.component.button.primary.dark}`}
+                return (
+                  <Row
+                    key={pkg.packageId}
+                    align='center'
+                    justify='between'
+                    className={cn(
+                      'rounded-xl p-4',
+                      isCurrentPlan
+                        ? 'border-2 border-primary bg-primary/10'
+                        : 'border border-border bg-card'
+                    )}
                   >
-                    {`${priceStr} · ${ctaLabel}`}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+                    {/* Left: duration title + savings subtitle */}
+                    <Column spacing='none' className='min-w-0 flex-1'>
+                      <Text weight='semibold'>{periodLabel}</Text>
+                      {savings !== null ? (
+                        <Text size='sm' weight='medium' color='success'>
+                          {loc('save_percent', `Save ${savings}%`).replace(
+                            '{{percent}}',
+                            String(savings)
+                          )}
+                        </Text>
+                      ) : isCurrentPlan ? (
+                        <Text size='sm' weight='medium' color='primary'>
+                          {loc('current_plan', 'Current Plan')}
+                        </Text>
+                      ) : null}
+                    </Column>
+
+                    {/* Right: price CTA button */}
+                    <Button
+                      variant='primary'
+                      size='sm'
+                      className='ml-4 shrink-0'
+                      disabled={isPurchasing}
+                      onClick={ctaAction}
+                    >
+                      {`${priceStr} · ${ctaLabel}`}
+                    </Button>
+                  </Row>
+                );
+              })}
+            </Column>
+          </Column>
+        </FadeInUp>
       )}
     </SubscriptionLayout>
   );

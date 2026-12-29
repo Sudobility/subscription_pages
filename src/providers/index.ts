@@ -1,13 +1,15 @@
-// Subscription providers (web). These require @sudobility/components auth +
-// subscription contexts and this package's RevenueCat web adapter.
+// Reachable from the package root: no auth dependency.
 export {
   SafeSubscriptionContext,
   STUB_SUBSCRIPTION_VALUE,
   useSafeSubscription,
+  type SubscriptionContextValue,
 } from './SafeSubscriptionContext';
 
-export { LazySubscriptionProvider } from './LazySubscriptionProvider';
-
-// SubscriptionProviderWrapper is intentionally NOT exported: LazySubscriptionProvider
-// lazy-imports it so the RevenueCat SDK (~600KB) stays in its own chunk and only
-// loads for authenticated users.
+// LazySubscriptionProvider is NOT re-exported here: it reads the signed-in
+// user from @sudobility/auth_lib, an optional peer, and Metro bundles
+// everything the root barrel imports. It is exported from
+// `@sudobility/subscription_pages/firebase` (../firebase.ts).
+//
+// SubscriptionProviderWrapper is intentionally NOT exported:
+// LazySubscriptionProvider lazy-imports it.

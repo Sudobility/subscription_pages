@@ -1,114 +1,58 @@
-# Subscription Pages - AI Development Guide
+# subscription_pages
 
-> **Git policy — never auto-commit or auto-push.** Leave your work in the working tree.
-> Run `git commit`, `git push`, `gh pr create`, or `scripts/push_all.sh` **only when the user
-> explicitly asks in that turn**. Approval for an earlier change does not carry forward, and
-> finishing a task is not permission to commit it. Stay on the current branch; do not create
-> feature branches for code changes.
+> **Git policy — never auto-commit or auto-push.** Run `git commit`, `git push`,
+> or publish only when the user explicitly asks in that turn.
 
-## Overview
+Subscription pages for web and React Native apps from one source:
+`SubscriptionByDurationPage`, `SubscriptionByOfferPage`, the RevenueCat
+`SubscriptionAdapter` that `@sudobility/subscription_lib` injects, and the
+subscription providers. `README.md` shows how an app wires them. It replaced
+`subscription_pages_rn` (plan `sudobility/plans/ui.md`, decision 20).
 
-Ready-to-use subscription/paywall page components for React **web** apps. Composes
-data hooks from `@sudobility/subscription_lib` with UI from `@sudobility/components`.
-Also ships the **web RevenueCat adapter** (the `SubscriptionAdapter` implementation
-that `subscription_lib` injects) and auth-aware providers.
+- **Import UI only from `@sudobility/ui`** (`/components`,
+  `/components/subscription`): no `react-dom`, `react-native`,
+  `@sudobility/components(-rn)`, `@sudobility/design`, DOM element (`<div>`,
+  `<p>`), `window` or `navigator`. ESLint enforces it. The contract types
+  (`ui/src/components/**/contract.ts`) are what both platforms accept, so a
+  typecheck here is the check for both. Need something the contract lacks?
+  Add it to `@sudobility/components` and `@sudobility/components-rn`,
+  regenerate the contract in `ui`, never a platform file here.
+- Non-UI libraries stay: `@sudobility/subscription_lib`, `@sudobility/types`,
+  and (only under `/firebase`) `@sudobility/auth_lib/auth-js` and
+  `@sudobility/di/info`. All run on both platforms.
+- Behavior that differs by device is a branch on `UI_PLATFORM`, in the same
+  file: the default `currentPlatform` (`src/pages/currentPlatform.ts`) and
+  how the adapter bills (`src/adapters/revenuecat.ts`: the store through
+  `react-native-purchases` on iOS/Android/macOS, RevenueCat Web Billing
+  through `@revenuecat/purchases-js` on the web and Windows). The two
+  backends are plain modules (`revenuecat-store.ts`, `revenuecat-web.ts`),
+  not platform files.
+- Both SDKs are optional peers loaded on first use inside a `try`
+  (`import()` / `require()`), so Metro and the web bundlers treat them as
+  optional. Never import either statically.
+- Entries: `.` (no optional peer, statically) and `./firebase`
+  (`LazySubscriptionProvider`, needs `auth_lib`). Each has a `react-native`
+  condition to `src`. `tests/exports.test.ts` walks the import graph to hold
+  this.
+- `SubscriptionProviderWrapper` is not exported; `LazySubscriptionProvider`
+  loads it with `React.lazy` (its own chunk on the web).
+- Colors are the theme's semantic classes only (`border-border`, `bg-card`,
+  `bg-primary/10`, `bg-warning/10`) or the components' `color` props. Never a
+  literal palette class or a `@sudobility/design` color token.
+- The subscription_pages_rn names (`configureRevenueCatRNAdapter`, …) are
+  `@deprecated` aliases that always bill through the store. Remove them once
+  `mail_box_rn` and `sudojo_app_rn` use the web names.
+- Before `@sudobility/ui` is published, test against the sibling working
+  trees: build them, then from `~/projects`
+  `ui/scripts/dev-sync.sh mail_box_components,mail_box_components_rn,ui,building_blocks,building_blocks_rn subscription_pages`.
+  A `bun install` here replaces the copies; run it again after one.
+- Build is plain `tsc` + `scripts/fix-esm-imports.mjs`; styling is Tailwind
+  class names the host app compiles (NativeWind on React Native, which reads
+  `src` through the `react-native` condition).
 
-- **Package**: `@sudobility/subscription_pages` (see package.json for current version)
-- **License**: BUSL-1.1 · **Package manager**: Bun
-- Published to **GitHub Packages**, not public npm (`.npmrc` maps `@sudobility` scope;
-  CI publishes with `publish-target: github`).
+    bun run test:unit   # vitest (never `bun test`)
+    bun run verify      # typecheck + lint + test:unit + build
 
-## Tech Stack
-
-- TypeScript, React 18/19, Bun
-- Build: Vite library mode (ESM only) + `tsc` declarations + post-build ESM-import fixer
-- Testing: Vitest + jsdom + React Testing Library
-
-## Project Structure
-
-```
-src/
-├── index.ts                 # Public barrel (pages + adapters + providers)
-├── pages/
-│   ├── SubscriptionByDurationPage.tsx   # Group packages by billing period
-│   └── SubscriptionByOfferPage.tsx      # Group packages by offering (Free + offerings)
-├── adapters/
-│   └── revenuecat-web.ts    # Web SubscriptionAdapter (@revenuecat/purchases-js), lazy-loaded
-├── providers/
-│   ├── LazySubscriptionProvider.tsx     # Lazy-loads RevenueCat SDK only when logged in
-│   ├── SubscriptionProviderWrapper.tsx  # NOT exported — lazy-imported by the above
-│   └── SafeSubscriptionContext.tsx      # Stub-default subscription context
-└── components/
-    └── CrossPlatformSubscriptionInfo.tsx # Read-only panel for cross-platform subs
-```
-`plans/MIGRATION.md` documents the original multi-repo platform-awareness migration.
-
-## Commands
-
-```bash
-bun install          # needs GitHub Packages auth for @sudobility scope
-bun run build        # tsc + vite build + node scripts/fix-esm-imports.mjs → dist/
-bun run dev          # vite build --watch
-bun run type-check   # tsc --noEmit  (hyphenated!)
-bun run lint         # eslint .
-bun run lint:fix
-bun run format       # prettier
-bun run test:unit    # vitest run  (there is NO `test` script)
-bun run test:watch
-```
-
-## Key Exports
-
-- Pages: `SubscriptionByDurationPage`, `SubscriptionByOfferPage` (+ their `*Props`)
-- Adapter: `createRevenueCatAdapter`, `configureRevenueCatAdapter`, `setRevenueCatUser`,
-  `clearRevenueCatUser`, `hasRevenueCatUser`
-- Providers: `LazySubscriptionProvider`, `SafeSubscriptionContext`, `useSafeSubscription`,
-  `STUB_SUBSCRIPTION_VALUE`
-
-## Peer Dependencies (all required)
-
-`react`/`react-dom` (^18||^19), `@revenuecat/purchases-js`, `@sudobility/subscription_lib`,
-`@sudobility/components`, `@sudobility/types`, `@sudobility/design`, `@sudobility/di`,
-`@sudobility/auth_lib`. All are externalized by the Vite build; consumers supply one copy.
-
-## Architecture & Conventions
-
-- **Pages compose hooks + UI**: pages call `subscription_lib` hooks
-  (`usePackagesByDuration`, `useAllOfferings`, `useOfferingPackages`, `useUserSubscription`,
-  `useBackendSubscription`, `useIsUserSubscribable`) and render `@sudobility/components/subscription`
-  primitives (`SubscriptionLayout`, `SubscriptionTile`, `SegmentedControl`).
-- **Purchase flow**: `getSubscriptionInstance().purchase(...)` then `refreshSubscription()`
-  (both from the `subscription_lib` singleton).
-- **CTA logic** keys off `useIsUserSubscribable()` (NOT an `isLoggedIn` prop — there is none)
-  plus subscription state: not subscribable → "Try it for Free"/"Log in to Continue" →
-  `onNavigateToLogin`; subscribable, no sub → Free is current, paid tiles "Subscribe";
-  has sub → current plan marked, others go to the management URL.
-- **Cross-platform**: when `networkClient`+`baseUrl`+`token`+`userId` are all set and the
-  backend subscription's `platform` ≠ `currentPlatform` (default `Web`), render
-  `CrossPlatformSubscriptionInfo` instead of purchase UI.
-- **Localization**: optional `t(key, fallback)` prop; all user strings go through a local
-  `loc()` that falls back to the literal.
-
-## Gotchas
-
-- **`type-check` is hyphenated** — `bun run typecheck` silently does nothing.
-- **`bun test` ≠ the test suite** — no `test` script exists, so `bun test` runs Bun's native
-  runner. Use `bun run test:unit` (Vitest).
-- **UI/types package is `@sudobility/components`**, not `@sudobility/subscription-components`
-  (an old name). Subscription primitives live under `@sudobility/components/subscription`.
-- **Build is ESM-only and 3 steps**: `tsc && vite build && node scripts/fix-esm-imports.mjs`.
-  The last step rewrites extensionless relative imports in `dist/` to explicit `.js`/`index.js`
-  so Node's ESM loader can resolve them.
-- **Context identity**: the Vite build externalizes `@sudobility/*`, `react*`, `@revenuecat/*`
-  so the host app's AuthProvider/SubscriptionProvider instance is the one read here — do not
-  bundle them.
-- **`SubscriptionProviderWrapper` is intentionally not exported**; `LazySubscriptionProvider`
-  lazy-imports it to keep the ~600KB RevenueCat SDK in its own chunk.
-- **`useOfferingPackages` is always called** (hooks can't be conditional) with a fallback
-  `offerId` when the Free segment is selected.
-
-## Pre-Commit Checklist
-
-```bash
-bun run type-check && bun run lint && bun run test:unit && bun run build
-```
+Tests (`tests/`) render the real web components in jsdom and stub the
+subscription primitives; `vi.mock('@sudobility/ui')` sets `UI_PLATFORM`
+(`tests/phone.test.tsx` runs as iOS).

@@ -1,8 +1,14 @@
+import {
+  Button,
+  Column,
+  Heading,
+  Text,
+  openUrl,
+} from '@sudobility/ui/components';
 import type {
   SubscriptionPlatform,
   BackendSubscriptionResult,
 } from '@sudobility/types';
-import { colors } from '@sudobility/design';
 
 const PLATFORM_NAMES: Record<string, string> = {
   web: 'Web',
@@ -17,6 +23,7 @@ export interface CrossPlatformSubscriptionInfoProps {
   currentPlatform: SubscriptionPlatform;
 }
 
+/** Read-only panel for a subscription bought on another platform. */
 export function CrossPlatformSubscriptionInfo({
   backendSubscription,
   managementUrl,
@@ -27,48 +34,38 @@ export function CrossPlatformSubscriptionInfo({
     : 'another platform';
 
   return (
-    <div
-      className={`col-span-full rounded-xl border p-6 text-center space-y-4 ${colors.component.card.attention.base} ${colors.component.card.attention.dark}`}
+    <Column
+      spacing='md'
+      align='center'
+      className='col-span-full rounded-xl border border-warning/20 bg-warning/10 p-6'
     >
-      <h3 className='text-lg font-semibold text-foreground'>
+      <Heading level={3} size='lg' weight='semibold' align='center'>
         Subscription Active
-      </h3>
+      </Heading>
 
-      <div className='space-y-2 text-sm text-foreground'>
-        <p>
-          Entitlements:{' '}
-          <span className='font-medium'>
-            {backendSubscription.entitlements.join(', ')}
-          </span>
-        </p>
+      <Column spacing='sm' align='center'>
+        <Text size='sm' align='center'>
+          {`Entitlements: ${backendSubscription.entitlements.join(', ')}`}
+        </Text>
         {backendSubscription.subscriptionStartedAt && (
-          <p>
-            Subscribed since:{' '}
-            <span className='font-medium'>
-              {new Date(
-                backendSubscription.subscriptionStartedAt
-              ).toLocaleDateString()}
-            </span>
-          </p>
+          <Text size='sm' align='center'>
+            {`Subscribed since: ${new Date(
+              backendSubscription.subscriptionStartedAt
+            ).toLocaleDateString()}`}
+          </Text>
         )}
-      </div>
+      </Column>
 
-      <p className={`text-sm ${colors.component.card.attention.text}`}>
-        Your subscription was purchased on{' '}
-        <span className='font-semibold'>{platformName}</span>. To manage your
-        subscription, please visit your {platformName} settings.
-      </p>
+      <Text size='sm' color='warning' align='center'>
+        {`Your subscription was purchased on ${platformName}. To manage your subscription, please visit your ${platformName} settings.`}
+      </Text>
 
       {managementUrl && (
-        <a
-          href={managementUrl}
-          target='_blank'
-          rel='noopener noreferrer'
-          className={`inline-block rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors ${colors.component.button.primary.base} ${colors.component.button.primary.dark}`}
-        >
+        // A new tab on the web, the system browser or store on React Native.
+        <Button variant='primary' onClick={() => void openUrl(managementUrl)}>
           Manage Subscription
-        </a>
+        </Button>
       )}
-    </div>
+    </Column>
   );
 }

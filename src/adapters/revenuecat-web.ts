@@ -1,13 +1,11 @@
 /**
- * RevenueCat Web Adapter
+ * RevenueCat web checkout (RevenueCat Web Billing, `@revenuecat/purchases-js`).
  *
- * Adapter for RevenueCat web SDK (@revenuecat/purchases-js).
- * Provides lazy loading of the SDK to minimize initial bundle size.
- *
- * This is the WEB implementation of subscription_lib's `SubscriptionAdapter`
- * seam. It lives here (not in subscription_lib) so that the platform-agnostic
- * business logic never depends on a platform SDK. Inject it via
- * `initializeSubscription({ adapter: createRevenueCatAdapter() })`.
+ * The backend `createRevenueCatAdapter` uses in the browser and on Windows
+ * (see ./revenuecat.ts). Not exported on its own. The SDK is loaded on first
+ * use, inside a `try`, so a React Native app that never bills on the web
+ * (and does not install it) still bundles: Metro treats a dependency inside
+ * a `try` as optional.
  */
 
 import type {
@@ -22,6 +20,19 @@ import type {
 type Purchases = import('@revenuecat/purchases-js').Purchases;
 type Package = import('@revenuecat/purchases-js').Package;
 
+/** Loads the web SDK (an optional peer). */
+async function loadWebSdk(): Promise<
+  typeof import('@revenuecat/purchases-js')
+> {
+  try {
+    return await import('@revenuecat/purchases-js');
+  } catch (error) {
+    throw new Error(
+      `@revenuecat/purchases-js not available: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+}
+
 // Module state
 let purchasesInstance: Purchases | null = null;
 let currentUserId: string | null = null;
@@ -33,7 +44,7 @@ let pendingUserSetup: string | null = null; // Track in-flight user setup
  * Call this before initializing subscription_lib.
  * RevenueCat SDK is lazily loaded when first needed.
  */
-export function configureRevenueCatAdapter(revenueCatApiKey: string): void {
+export function configureWebAdapter(revenueCatApiKey: string): void {
   apiKey = revenueCatApiKey;
 }
 
@@ -55,7 +66,7 @@ async function ensureInitialized(requireUser = false): Promise<Purchases> {
   }
 
   if (!purchasesInstance) {
-    const SDK = await import('@revenuecat/purchases-js');
+    const SDK = await loadWebSdk();
     // Configure with user if available, otherwise use anonymous ID for offerings
     purchasesInstance = SDK.Purchases.configure({
       apiKey,
@@ -70,7 +81,7 @@ async function ensureInitialized(requireUser = false): Promise<Purchases> {
  * Set the current user for RevenueCat.
  * Call this when user logs in.
  */
-export async function setRevenueCatUser(
+export async function setWebUser(
   userId: string,
   email?: string
 ): Promise<void> {
@@ -92,7 +103,7 @@ export async function setRevenueCatUser(
   pendingUserSetup = userId;
 
   try {
-    const SDK = await import('@revenuecat/purchases-js');
+    const SDK = await loadWebSdk();
 
     // Close existing instance
     if (purchasesInstance) {
@@ -123,7 +134,7 @@ export async function setRevenueCatUser(
 /**
  * Clear the current user (on logout).
  */
-export function clearRevenueCatUser(): void {
+export function clearWebUser(): void {
   if (purchasesInstance) {
     purchasesInstance.close();
     purchasesInstance = null;
@@ -134,20 +145,20 @@ export function clearRevenueCatUser(): void {
 /**
  * Check if RevenueCat has a user configured.
  */
-export function hasRevenueCatUser(): boolean {
+export function hasWebUser(): boolean {
   return currentUserId !== null && purchasesInstance !== null;
 }
 
 /**
  * Create the subscription adapter for subscription_lib.
  */
-export function createRevenueCatAdapter(): SubscriptionAdapter {
+export function createWebAdapter(): SubscriptionAdapter {
   return {
     async setUserId(userId: string | undefined, email?: string): Promise<void> {
       if (userId) {
-        await setRevenueCatUser(userId, email);
+        await setWebUser(userId, email);
       } else {
-        clearRevenueCatUser();
+        clearWebUser();
       }
     },
 

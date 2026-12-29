@@ -1,175 +1,161 @@
 # @sudobility/subscription_pages
 
-Ready-to-use subscription page components for React **web** applications.
+Subscription / paywall pages for **web and React Native apps alike**: one
+source, built only from `@sudobility/ui` (`/components`,
+`/components/subscription`), which resolves to `@sudobility/components` on
+web and `@sudobility/components-rn` on React Native. It composes the hooks of
+`@sudobility/subscription_lib`, ships the RevenueCat `SubscriptionAdapter`
+that library injects, and the subscription providers. Every color is one of
+the theme's semantic classes, so the pages follow the app's theme and dark
+mode. It replaces `@sudobility/subscription_pages_rn`.
 
-This package composes data hooks from `@sudobility/subscription_lib` with UI
-primitives from `@sudobility/components` to render complete subscription /
-paywall pages. It also ships the **web RevenueCat adapter** (`@revenuecat/purchases-js`)
-that backs `subscription_lib`, plus auth-aware React providers for lazy-loading
-the RevenueCat SDK.
+Published to **GitHub Packages** (`@sudobility:registry=https://npm.pkg.github.com`).
 
-- **Language**: TypeScript · **Build**: Vite library mode (ESM only) + `tsc` declarations
-- **Package manager**: Bun
-- **License**: BUSL-1.1
+## Peers
 
-## Installation
+- always: `react`, `@sudobility/ui`, `@sudobility/subscription_lib`
+  (and its `@tanstack/react-query`), `@sudobility/types`, plus what
+  `@sudobility/ui/components` needs on the platform: `@sudobility/components`
+  and `@sudobility/design` on web; `@sudobility/components-rn`,
+  `react-native` and `nativewind` on React Native;
+- the SDK you bill through (optional, loaded on first use):
+  `react-native-purchases` (store) or `@revenuecat/purchases-js` (web);
+- for `/firebase` only: `@sudobility/auth_lib` and `@sudobility/di`.
 
-This package is published to **GitHub Packages** (not the public npm registry).
-Consumers need an `.npmrc` that maps the `@sudobility` scope to GitHub Packages:
+## Exports
 
-```
-@sudobility:registry=https://npm.pkg.github.com
-```
+| Entry | Export | Purpose |
+| ----- | ------ | ------- |
+| `.` | `SubscriptionByDurationPage` (+ `Props`) | Paywall grouping packages by billing period, with a segmented control |
+| `.` | `SubscriptionByOfferPage` (+ `Props`) | Paywall by offering (Free + each offering), with a per-offering duration list |
+| `.` | `configureRevenueCatAdapter`, `createRevenueCatAdapter` | The adapter for `initializeSubscription` |
+| `.` | `setRevenueCatUser`, `clearRevenueCatUser`, `hasRevenueCatUser` | The RevenueCat app user (login / logout) |
+| `.` | `defaultRevenueCatStore`, `RevenueCatStore`, `RevenueCatAdapterOptions`, `RevenueCatConfigureOptions` | How this device bills |
+| `.` | `getCurrentSubscriptionPlatform` | The `SubscriptionPlatform` this build runs on |
+| `.` | `SafeSubscriptionContext`, `useSafeSubscription`, `STUB_SUBSCRIPTION_VALUE`, `SubscriptionContextValue` | Subscription context with stub defaults |
+| `.` | `configureRevenueCatRNAdapter`, `createRevenueCatRNAdapter`, `setRevenueCatRNUser`, `clearRevenueCatRNUser`, `hasRevenueCatRNUser`, `RevenueCatRNAdapterOptions` | **Deprecated** subscription_pages_rn names (always the store) |
+| `./firebase` | `LazySubscriptionProvider` (+ `Props`) | Mounts the subscription provider for a signed-in Firebase user, a stub otherwise |
 
-Then:
+## Billing
 
-```bash
-bun add @sudobility/subscription_pages
-```
+`createRevenueCatAdapter` bills the way the device does:
 
-You must also install the peer dependencies (see [Peer Dependencies](#peer-dependencies)).
+- **store** on iOS, Android and macOS (`react-native-purchases`);
+- **web** in a browser and on Windows (RevenueCat Web Billing,
+  `@revenuecat/purchases-js`; Windows has no store).
 
-## What's exported
+Pass `{ store: 'web' | 'store' }` to `configureRevenueCatAdapter` (or
+`createRevenueCatAdapter`) to override it. Configure with the key that
+matches: the store key, or the Web Billing key.
 
-| Export | Kind | Purpose |
-|--------|------|---------|
-| `SubscriptionByDurationPage` | Component | Paywall grouping packages by billing period (monthly/yearly), with a segmented control to switch |
-| `SubscriptionByOfferPage` | Component | Paywall organizing packages by offering (Free + each offering), with a per-offering duration list |
-| `SubscriptionByDurationPageProps`, `SubscriptionByOfferPageProps` | Types | Props for the pages above |
-| `createRevenueCatAdapter` | Function | Web `SubscriptionAdapter` for `subscription_lib` (`@revenuecat/purchases-js`) |
-| `configureRevenueCatAdapter` | Function | Set the RevenueCat API key before initializing `subscription_lib` |
-| `setRevenueCatUser`, `clearRevenueCatUser`, `hasRevenueCatUser` | Functions | Manage the current RevenueCat user (login/logout) |
-| `LazySubscriptionProvider` | Component | Auth-aware provider that lazy-loads the RevenueCat SDK (~600KB) only for logged-in users |
-| `SafeSubscriptionContext`, `useSafeSubscription`, `STUB_SUBSCRIPTION_VALUE` | Context/hook/value | Safe subscription context with stub defaults for unauthenticated users |
-
-## Usage
-
-### 1. Wire up the adapter and provider
-
-```tsx
-import {
-  configureRevenueCatAdapter,
-  createRevenueCatAdapter,
-  LazySubscriptionProvider,
-} from '@sudobility/subscription_pages';
+```ts
+import { configureRevenueCatAdapter, createRevenueCatAdapter } from '@sudobility/subscription_pages';
 import { initializeSubscription } from '@sudobility/subscription_lib';
 
-// Once, at startup:
 configureRevenueCatAdapter(REVENUECAT_API_KEY);
-initializeSubscription({ adapter: createRevenueCatAdapter() });
-
-// Wrap your app (uses @sudobility/auth_lib to detect login):
-<LazySubscriptionProvider apiKey={REVENUECAT_API_KEY} entityId={user?.uid}>
-  <App />
-</LazySubscriptionProvider>;
+initializeSubscription({
+  // usesNativeIap: let an anonymous store user subscribe (store only).
+  adapter: createRevenueCatAdapter({ usesNativeIap: true }),
+  freeTier: { packageId: 'free', name: 'Free' },
+});
 ```
 
-### 2. Render a page
+The store backend returns no offerings until a user is set; the pages refetch
+once the user settles. Web billing loads the catalog anonymously.
 
-```tsx
-import {
-  SubscriptionByDurationPage,
-  SubscriptionByOfferPage,
-} from '@sudobility/subscription_pages';
+## Setup in a web app
 
-// Duration-based: segmented control for monthly / yearly / ...
-<SubscriptionByDurationPage
-  onNavigateToLogin={(offerId, packageId) => navigate('/login')}
-  userId={user?.uid}
-  userEmail={user?.email}
-  featuresByPackage={{
-    pro_monthly: ['Unlimited projects', 'Priority support'],
-    pro_yearly: ['Unlimited projects', 'Priority support', 'Save 20%'],
-  }}
-  freeFeatures={['3 projects', 'Community support']}
-/>
+1. Add the package to Tailwind's `content`:
+   `'./node_modules/@sudobility/subscription_pages/dist/**/*.js'`.
+2. Wrap the app (Firebase auth):
 
-// Offer-based: segmented control for Free + each offering
-<SubscriptionByOfferPage
-  onNavigateToLogin={(offerId, packageId) => navigate('/login')}
-  userId={user?.uid}
-  userEmail={user?.email}
-  freeFeatures={['3 projects']}
-  renderOfferingContent={offerId => <OfferingBlurb id={offerId} />}
-/>
-```
+   ```tsx
+   import { LazySubscriptionProvider } from '@sudobility/subscription_pages/firebase';
 
-> **Note**: These pages decide whether to show purchase CTAs by calling
-> `useIsUserSubscribable()` from `subscription_lib` — there is **no `isLoggedIn`
-> prop**. Login state flows through the provider / `subscription_lib`, not props.
+   <LazySubscriptionProvider apiKey={REVENUECAT_API_KEY} entityId={entityId}>
+     <App />
+   </LazySubscriptionProvider>
+   ```
 
-## API
+   The provider is lazy-loaded, so the RevenueCat SDK stays out of the main
+   chunk until someone signs in.
 
-### Common props (both pages)
+3. Render a page:
 
-| Prop | Type | Required | Description |
-|------|------|----------|-------------|
-| `onNavigateToLogin` | `(offerId?: string, packageId?: string) => void` | Yes | Called when an unauthenticated user triggers a CTA; the offer/package are passed when a specific tile was clicked |
-| `userId` | `string` | No | User ID for subscription lookup (undefined if not logged in) |
-| `userEmail` | `string` | No | User email for purchase operations |
-| `featuresByPackage` | `Record<string, string[]>` | No | Features per `packageId` |
-| `freeFeatures` | `string[]` | No | Features for the free tier |
-| `title` | `string` | No | Page title (default: `"Choose Your Plan"`) |
-| `className` | `string` | No | Additional CSS classes |
-| `currentPlatform` | `SubscriptionPlatform` | No | Defaults to `Web`; used for cross-platform detection |
-| `networkClient` | `NetworkClient` | No | Network client for the backend subscription fetch |
-| `baseUrl` | `string` | No | Backend API base URL |
-| `token` | `string` | No | Auth token for the backend API |
-| `testMode` | `boolean` | No | Include sandbox purchases |
-| `t` | `(key: string, fallback: string) => string` | No | Translation function; falls back to the given string |
+   ```tsx
+   <SubscriptionByDurationPage
+     onNavigateToLogin={(offerId, packageId) => navigate('/login')}
+     userId={user?.uid}
+     userEmail={user?.email}
+     featuresByPackage={{ pro_monthly: ['Unlimited projects'] }}
+     freeFeatures={['3 projects']}
+     t={(key, fallback) => t(key, { defaultValue: fallback })}
+   />
+   ```
 
-When `networkClient` + `baseUrl` + `token` + `userId` are all provided, the page
-fetches the backend subscription and, if its `platform` differs from
-`currentPlatform`, renders a read-only cross-platform info panel instead of the
-purchase UI.
+## Setup in a React Native app
 
-### `SubscriptionByDurationPage` only
+1. Add `'./node_modules/@sudobility/subscription_pages/{src,dist}/**/*.{js,ts,tsx}'`
+   to Tailwind's `content` (NativeWind).
+2. Put the page in a scrolling screen; it does not scroll by itself:
+
+   ```tsx
+   <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}>
+     <SubscriptionByOfferPage onNavigateToLogin={openLogin} userId={userId} />
+   </ScrollView>
+   ```
+
+## Page props
 
 | Prop | Type | Description |
-|------|------|-------------|
-| `getFeaturesByPackageId` | `(offerId, packageId) => string[]` | Resolve features per package (takes precedence over `featuresByPackage`) |
-| `getFeaturesByEntitlement` | `(entitlement) => string[]` | Resolve features from a package's first entitlement |
+| ---- | ---- | ----------- |
+| `onNavigateToLogin` | `(offerId?, packageId?) => void` | Required. A user who cannot subscribe yet pressed a CTA |
+| `userId`, `userEmail` | `string` | The subscriber |
+| `featuresByPackage` | `Record<string, string[]>` | Features per `packageId` |
+| `freeFeatures` | `string[]` | Features of the free tier |
+| `title` | `string` | Default `"Choose Your Plan"` |
+| `className` | `string` | Tailwind / NativeWind classes |
+| `currentPlatform` | `SubscriptionPlatform` | Default: the running platform (`getCurrentSubscriptionPlatform()`) |
+| `networkClient`, `baseUrl`, `token`, `testMode` | | Backend subscription lookup |
+| `t` | `(key, fallback) => string` | Translation; every label goes through it |
+| `getFeaturesByPackageId`, `getFeaturesByEntitlement` | | Duration page: feature lookup (before `featuresByPackage`) |
+| `renderOfferingContent` | `(offerId) => ReactNode` | Offer page: describes a paid offering (a bare string is wrapped in `Text`) |
+| `initialOfferId` | `string` | Offer page: offering selected on mount |
 
-### `SubscriptionByOfferPage` only
+CTAs follow `useIsUserSubscribable()` (there is no `isLoggedIn` prop): not
+subscribable → "Try it for Free" / "Log in to Continue"; no subscription →
+Free is current, paid plans "Subscribe"; subscribed → "Manage" / "Change
+Subscription" open the management URL (`openUrl`: a new tab on the web, the
+system on React Native).
 
-| Prop | Type | Description |
-|------|------|-------------|
-| `renderOfferingContent` | `(offerId) => React.ReactNode` | Render a description block for a paid offering |
-| `initialOfferId` | `string` | Auto-select this offering on mount (must match a RevenueCat offering id) |
+When `networkClient`, `baseUrl`, `token` and `userId` are set and the user
+can subscribe, the page asks the backend for the subscription (admitting a
+native-IAP guest); if it was bought on another platform it shows where,
+instead of the purchase UI.
 
-## Peer Dependencies
+## Migrating from `@sudobility/subscription_pages_rn`
 
-All of these must be supplied by the consuming app (they are externalized from the
-build so the app provides a single copy):
+- Import from `@sudobility/subscription_pages`; `LazySubscriptionProvider`
+  from `@sudobility/subscription_pages/firebase` (unchanged path suffix).
+  Change the Tailwind `content` path.
+- `configureRevenueCatRNAdapter` / `createRevenueCatRNAdapter({ usesNativeIap })`
+  still work (deprecated); replace them with `configureRevenueCatAdapter` /
+  `createRevenueCatAdapter({ usesNativeIap })`, which pick the store on
+  iOS/Android/macOS and web billing on Windows by themselves.
 
-| Package | Range |
-|---------|-------|
-| `react` / `react-dom` | `^18.0.0 \|\| ^19.0.0` |
-| `@revenuecat/purchases-js` | `^1.0.0` |
-| `@sudobility/subscription_lib` | `^0.0.65` |
-| `@sudobility/components` | `^5.3.64` |
-| `@sudobility/types` | `^1.9.78` |
-| `@sudobility/design` | `^1.1.69` |
-| `@sudobility/di` | `^1.5.85` |
-| `@sudobility/auth_lib` | `^0.0.128` |
+## Migrating from `@sudobility/subscription_pages` 0.0.x (web)
 
-## Development
+- `LazySubscriptionProvider` moved to `@sudobility/subscription_pages/firebase`.
+- `clearRevenueCatUser` returns a promise.
+- The default `currentPlatform` is still Web in a browser.
+- Peers: `@sudobility/ui` added; `@sudobility/components`, `@sudobility/design`
+  and `react-dom` are no longer this package's peers (`@sudobility/ui`'s);
+  `@revenuecat/purchases-js`, `auth_lib` and `di` became optional.
 
-```bash
-bun install          # Install dependencies (requires GitHub Packages auth for @sudobility scope)
-bun run build        # tsc declarations + vite build + fix-esm-imports → dist/
-bun run dev          # vite build --watch
-bun run type-check   # tsc --noEmit  (note: hyphenated, not "typecheck")
-bun run lint         # eslint .
-bun run lint:fix     # eslint . --fix
-bun run format       # prettier --write
-bun run test:unit    # vitest run  (NOT `bun test` — see below)
-bun run test:watch   # vitest watch
-```
+## Commands
 
-> **Testing gotcha**: there is no `test` script, so `bun test` invokes Bun's own
-> test runner, not Vitest. The suites use Vitest + jsdom + React Testing Library
-> and must be run with `bun run test:unit`.
+    bun run test:unit   # vitest (never `bun test`)
+    bun run verify      # typecheck + lint + test:unit + build
 
 ## License
 

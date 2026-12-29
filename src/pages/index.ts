@@ -6,3 +6,4 @@ export {
   SubscriptionByOfferPage,
   type SubscriptionByOfferPageProps,
 } from './SubscriptionByOfferPage';
+export { getCurrentSubscriptionPlatform } from './currentPlatform';

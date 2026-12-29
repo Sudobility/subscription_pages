@@ -1,22 +1,40 @@
 /**
  * Subscription Provider Wrapper
  *
- * Integrates subscription-components with auth and sets up RevenueCat user.
+ * Integrates the subscription provider of `@sudobility/ui/components/subscription`
+ * with auth and sets up the RevenueCat user (this package's adapter, which
+ * bills through the store or the web as the device does).
  */
 
-import { type ReactNode, useEffect, useRef } from 'react';
 import {
-  SubscriptionProvider,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from 'react';
+import {
+  SubscriptionProvider as ContractSubscriptionProvider,
   useSubscriptionContext,
-} from '@sudobility/components/subscription';
+} from '@sudobility/ui/components/subscription';
 import { useAuthUser } from '@sudobility/auth_lib/auth-js';
 import { getInfoService } from '@sudobility/di/info';
 import { InfoType } from '@sudobility/types';
 // refreshSubscription is agnostic business logic (subscription_lib); the
-// RevenueCat user setters are this package's own web adapter functions.
+// RevenueCat user setters are this package's own adapter functions.
 import { refreshSubscription } from '@sudobility/subscription_lib';
 import { setRevenueCatUser, clearRevenueCatUser } from '../adapters';
 import { SafeSubscriptionContext } from './SafeSubscriptionContext';
+
+// Contract gap: both platforms' SubscriptionProvider take
+// `onError(error: Error)`, but the ui contract generator drops a callback
+// whose parameter is not a primitive. Widen the contract type by that one
+// prop until the contract carries it.
+const SubscriptionProvider = ContractSubscriptionProvider as ComponentType<
+  ComponentProps<typeof ContractSubscriptionProvider> & {
+    onError?: (error: Error) => void;
+  }
+>;
 
 interface SubscriptionProviderWrapperProps {
   children: ReactNode;
@@ -57,15 +75,25 @@ function SubscriptionBridge({
 
     if (shouldSetUser && entityId !== entityIdRef.current) {
       entityIdRef.current = entityId;
-      // Set user for both subscription-components and subscription_lib
+      // Set user for both the subscription provider and subscription_lib
       context.initialize(entityId, user.email || undefined);
-      setRevenueCatUser(entityId, user.email || undefined).then(() => {
-        // Refresh subscription_lib data after user is set
-        refreshSubscription();
-      });
+      setRevenueCatUser(entityId, user.email || undefined)
+        .then(() => {
+          // Refresh subscription_lib data after user is set
+          refreshSubscription();
+        })
+        .catch((error: unknown) => {
+          // The store SDK's logIn can reject; report it the way every other
+          // subscription error is.
+          handleSubscriptionError(
+            error instanceof Error
+              ? error
+              : new Error('Failed to set subscription user')
+          );
+        });
     } else if (!shouldSetUser && entityIdRef.current) {
       entityIdRef.current = null;
-      clearRevenueCatUser();
+      void clearRevenueCatUser();
     }
   }, [user, entityId, context]);
 

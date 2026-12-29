@@ -1,8 +1,13 @@
 /**
  * Lazy Subscription Provider
  *
- * Defers loading of RevenueCat SDK (~600KB) until user is authenticated.
- * For unauthenticated users, provides a stub context.
+ * For unauthenticated users it provides a stub context; for authenticated
+ * users it mounts the real subscription provider and points RevenueCat at
+ * `entityId`. The provider is loaded with `React.lazy`, so on the web the
+ * RevenueCat SDK (~600KB) stays in its own chunk until someone signs in; a
+ * Metro bundle has no chunks, and there it simply resolves.
+ *
+ * Exported from `@sudobility/subscription_pages/firebase`.
  */
 
 import { type ReactNode, Suspense, lazy } from 'react';
@@ -12,7 +17,6 @@ import {
   STUB_SUBSCRIPTION_VALUE,
 } from './SafeSubscriptionContext';
 
-// Lazy load the actual subscription provider
 const SubscriptionProviderWrapper = lazy(
   () => import('./SubscriptionProviderWrapper')
 );
@@ -25,7 +29,7 @@ function StubSubscriptionProvider({ children }: { children: ReactNode }) {
   );
 }
 
-interface LazySubscriptionProviderProps {
+export interface LazySubscriptionProviderProps {
   children: ReactNode;
   /** Entity ID to use as RevenueCat subscriber */
   entityId?: string;
@@ -34,9 +38,9 @@ interface LazySubscriptionProviderProps {
 }
 
 /**
- * Lazy wrapper for SubscriptionProvider that only loads RevenueCat SDK
- * when the user is authenticated. This saves ~600KB on initial load.
- * For unauthenticated users, provides a stub context so hooks don't throw.
+ * Wrapper for SubscriptionProvider that only loads it when the user is
+ * authenticated. For unauthenticated users, provides a stub context so hooks
+ * don't throw.
  */
 export function LazySubscriptionProvider({
   children,
