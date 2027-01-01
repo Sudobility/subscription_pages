@@ -12,7 +12,7 @@ export {
   type RevenueCatStore,
   type RevenueCatAdapterOptions,
   type RevenueCatConfigureOptions,
-  // Deprecated: the names @sudobility/subscription_pages_rn exported.
+  // Deprecated: the former React Native names.
   configureRevenueCatRNAdapter,
   createRevenueCatRNAdapter,
   setRevenueCatRNUser,

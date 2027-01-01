@@ -1,6 +1,6 @@
 {
   "name": "@sudobility/subscription_pages",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Subscription pages, RevenueCat adapter and providers for web and React Native apps, built on @sudobility/ui",
   "type": "module",
   "main": "dist/index.js",

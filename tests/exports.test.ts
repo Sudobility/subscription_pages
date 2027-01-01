@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /**
- * The public surface: every name the web package and
- * @sudobility/subscription_pages_rn exported, on the entry they are on here,
+ * The public surface: every name the web package and the former
+ * React Native package exported, on the entry they are on here,
  * and an import graph that keeps every entry bundling on both platforms.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -33,7 +33,7 @@ const WEB_ROOT_EXPORTS = [
   'LazySubscriptionProvider',
 ];
 
-/** Runtime exports subscription_pages_rn had at its root. */
+/** Runtime exports the former React Native package had at its root. */
 const RN_ROOT_EXPORTS = [
   ...WEB_ROOT_EXPORTS.filter(name => name !== 'LazySubscriptionProvider'),
   'configureRevenueCatRNAdapter',
@@ -103,7 +103,7 @@ describe('package exports', () => {
     expect(entry[name]).toBeDefined();
   });
 
-  it.each(RN_ROOT_EXPORTS)('has the subscription_pages_rn export %s', name => {
+  it.each(RN_ROOT_EXPORTS)('has the former React Native export %s', name => {
     expect((root as Record<string, unknown>)[name]).toBeDefined();
   });
 

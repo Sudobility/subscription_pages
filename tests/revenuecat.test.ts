@@ -204,7 +204,7 @@ describe('store purchase', () => {
   });
 });
 
-describe('the subscription_pages_rn names (deprecated)', () => {
+describe('the former React Native names (deprecated)', () => {
   it('always bill through the store, even on the web', async () => {
     const a = await load();
     a.configureRevenueCatRNAdapter('appl_key');

@@ -124,7 +124,7 @@ export function resetRevenueCatAdapterForTests(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Names @sudobility/subscription_pages_rn exported. They always bill through
+// The former React Native names. They always bill through
 // the store, as they did there.
 
 /** @deprecated Use {@link RevenueCatAdapterOptions}. */
