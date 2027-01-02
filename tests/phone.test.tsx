@@ -20,6 +20,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@sudobility/ui', () => ({ UI_PLATFORM: 'ios' }));
+// The adapter's store comes from @sudobility/payments' platform file: the
+// one Metro picks on iOS (see tests/payments-platform.ts).
+vi.mock(
+  '../node_modules/@sudobility/payments/dist/store.js',
+  () => import('../node_modules/@sudobility/payments/dist/store.ios.js')
+);
 
 vi.mock('@sudobility/ui/components', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -45,8 +51,7 @@ vi.mock('@sudobility/subscription_lib', () => ({
 import { SubscriptionPlatform } from '@sudobility/types';
 import {
   SubscriptionByOfferPage,
-  createRevenueCatAdapter,
-  defaultRevenueCatStore,
+  createSubscriptionAdapter,
   getCurrentSubscriptionPlatform,
 } from '../src';
 
@@ -105,11 +110,12 @@ afterEach(cleanup);
 describe('on an iPhone', () => {
   it('is on the iOS store', () => {
     expect(getCurrentSubscriptionPlatform()).toBe(SubscriptionPlatform.iOS);
-    expect(defaultRevenueCatStore()).toBe('store');
-    // The app opts anonymous store purchases in.
-    expect(createRevenueCatAdapter({ usesNativeIap: true }).usesNativeIap).toBe(
-      true
-    );
+    // The store account is the buyer: anonymous purchases, unless the app
+    // asks for a sign-in.
+    expect(createSubscriptionAdapter().usesNativeIap).toBe(true);
+    expect(
+      createSubscriptionAdapter({ usesNativeIap: false }).usesNativeIap
+    ).toBe(false);
   });
 
   it('lets a guest buy from the offering list', async () => {

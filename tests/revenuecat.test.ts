@@ -6,6 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { usePaymentsPlatform } from './payments-platform';
+
 const platform = vi.hoisted(() => ({ os: 'web' }));
 vi.mock('@sudobility/ui', () => ({
   get UI_PLATFORM() {
@@ -56,6 +58,8 @@ vi.mock('@revenuecat/purchases-js', () => ({
 /** A fresh copy of the adapter module (its user and key are module state). */
 async function load() {
   vi.resetModules();
+  // The store is chosen by @sudobility/payments' platform file.
+  usePaymentsPlatform(platform.os);
   return import('../src/adapters');
 }
 
@@ -77,31 +81,17 @@ describe('choosing how to bill', () => {
     ['macos', 'store'],
   ])('bills on %s through %s', async (os, store) => {
     platform.os = os;
-    const { defaultRevenueCatStore } = await load();
-    expect(defaultRevenueCatStore()).toBe(store);
-  });
-
-  it('lets the app choose web billing on a store platform', async () => {
-    platform.os = 'macos';
-    const a = await load();
-    a.configureRevenueCatAdapter('rcb_key', { store: 'web' });
-    const adapter = a.createRevenueCatAdapter();
-
-    await adapter.getOfferings();
-
-    // Web billing loads the catalog without a user; the store would not.
-    expect(sdk.configure).toHaveBeenCalledWith({
-      apiKey: 'rcb_key',
-      appUserId: '$RCAnonymousID:pricing_viewer',
-    });
+    const { createSubscriptionAdapter } = await load();
+    // Where the store account is the buyer, an anonymous user can subscribe.
+    expect(createSubscriptionAdapter().usesNativeIap).toBe(store === 'store');
   });
 });
 
 describe('web checkout', () => {
   it('loads the catalog anonymously and converts it', async () => {
     const a = await load();
-    a.configureRevenueCatAdapter('rcb_key');
-    const adapter = a.createRevenueCatAdapter();
+    a.configureSubscriptionPayments({ keys: { web: 'rcb_key' } });
+    const adapter = a.createSubscriptionAdapter();
 
     expect(adapter.usesNativeIap).toBe(false);
     const offerings = await adapter.getOfferings();
@@ -120,9 +110,9 @@ describe('web checkout', () => {
 
   it('makes the signed-in user the app user, and forgets them', async () => {
     const a = await load();
-    a.configureRevenueCatAdapter('rcb_key');
+    a.configureSubscriptionPayments({ keys: { web: 'rcb_key' } });
 
-    await a.setRevenueCatUser('user-1', 'ada@example.com');
+    await a.setSubscriptionUser('user-1', 'ada@example.com');
     expect(sdk.configure).toHaveBeenLastCalledWith({
       apiKey: 'rcb_key',
       appUserId: 'user-1',
@@ -130,18 +120,18 @@ describe('web checkout', () => {
     expect(sdk.instance.setAttributes).toHaveBeenCalledWith({
       email: 'ada@example.com',
     });
-    expect(a.hasRevenueCatUser()).toBe(true);
+    expect(a.hasSubscriptionUser()).toBe(true);
 
-    await a.clearRevenueCatUser();
+    await a.clearSubscriptionUser();
     expect(sdk.instance.close).toHaveBeenCalled();
-    expect(a.hasRevenueCatUser()).toBe(false);
+    expect(a.hasSubscriptionUser()).toBe(false);
   });
 
   it('reports no customer before a user is set', async () => {
     const a = await load();
-    a.configureRevenueCatAdapter('rcb_key');
+    a.configureSubscriptionPayments({ keys: { web: 'rcb_key' } });
     await expect(
-      a.createRevenueCatAdapter().getCustomerInfo()
+      a.createSubscriptionAdapter().getCustomerInfo()
     ).resolves.toEqual({
       activeSubscriptions: [],
       entitlements: { active: {} },
@@ -155,21 +145,24 @@ describe('store purchase', () => {
     platform.os = 'ios';
   });
 
-  it('says anonymous users can subscribe only when the app says native IAP', async () => {
+  it('says anonymous users can subscribe unless the app says otherwise', async () => {
     const a = await load();
-    expect(a.createRevenueCatAdapter().usesNativeIap).toBe(false);
-    expect(a.createRevenueCatAdapter({}).usesNativeIap).toBe(false);
+    expect(a.createSubscriptionAdapter().usesNativeIap).toBe(true);
+    expect(a.createSubscriptionAdapter({}).usesNativeIap).toBe(true);
     expect(
-      a.createRevenueCatAdapter({ usesNativeIap: true }).usesNativeIap
+      a.createSubscriptionAdapter({ usesNativeIap: true }).usesNativeIap
     ).toBe(true);
+    expect(
+      a.createSubscriptionAdapter({ usesNativeIap: false }).usesNativeIap
+    ).toBe(false);
   });
 
   it('reports nothing before a user is set', async () => {
     const a = await load();
-    const adapter = a.createRevenueCatAdapter();
+    const adapter = a.createSubscriptionAdapter();
     const empty = { activeSubscriptions: [], entitlements: { active: {} } };
 
-    expect(a.hasRevenueCatUser()).toBe(false);
+    expect(a.hasSubscriptionUser()).toBe(false);
     await expect(adapter.getOfferings()).resolves.toEqual({
       all: {},
       current: null,
@@ -186,7 +179,7 @@ describe('store purchase', () => {
 
     await expect(
       a
-        .createRevenueCatAdapter()
+        .createSubscriptionAdapter()
         .purchase({ packageId: 'pro_monthly', offeringId: 'default' })
     ).rejects.toThrow();
   });
@@ -195,29 +188,11 @@ describe('store purchase', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const a = await load();
 
-    await expect(a.setRevenueCatUser('user-1')).resolves.toBeUndefined();
+    await expect(a.setSubscriptionUser('user-1')).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledWith(
       '[subscription] RevenueCat RN not configured'
     );
-    expect(a.hasRevenueCatUser()).toBe(false);
-  });
-});
-
-describe('the former React Native names (deprecated)', () => {
-  it('always bill through the store, even on the web', async () => {
-    const a = await load();
-    a.configureRevenueCatRNAdapter('appl_key');
-    const adapter = a.createRevenueCatRNAdapter({ usesNativeIap: true });
-
-    expect(adapter.usesNativeIap).toBe(true);
-    await expect(adapter.getOfferings()).resolves.toEqual({
-      all: {},
-      current: null,
-    });
-    expect(sdk.configure).not.toHaveBeenCalled();
-    expect(typeof a.setRevenueCatRNUser).toBe('function');
-    expect(typeof a.clearRevenueCatRNUser).toBe('function');
-    expect(a.hasRevenueCatRNUser()).toBe(false);
+    expect(a.hasSubscriptionUser()).toBe(false);
   });
 });

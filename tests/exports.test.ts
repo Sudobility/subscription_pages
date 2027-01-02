@@ -1,7 +1,6 @@
 /// <reference types="node" />
 /**
- * The public surface: every name the web package and the former
- * React Native package exported, on the entry they are on here,
+ * The public surface: the names each entry exports, the ones removed,
  * and an import graph that keeps every entry bundling on both platforms.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -16,37 +15,69 @@ vi.mock('@sudobility/auth_lib/auth-js', () => ({
 vi.mock('@sudobility/di/info', () => ({ getInfoService: vi.fn() }));
 
 import * as root from '../src';
+import * as adapters from '../src/adapters';
 import * as firebase from '../src/firebase';
 
-/** Runtime exports the web package (0.0.x) had at its root. */
-const WEB_ROOT_EXPORTS = [
+/** Every runtime export of the root, and of `/firebase` where moved. */
+const ROOT_EXPORTS = [
   'SubscriptionByDurationPage',
   'SubscriptionByOfferPage',
+  'getCurrentSubscriptionPlatform',
+  // The adapter: every platform's key at once, no store named.
+  'configureSubscriptionPayments',
+  'createSubscriptionAdapter',
+  'setSubscriptionUser',
+  'clearSubscriptionUser',
+  'hasSubscriptionUser',
+  'SUBSCRIPTION_PAYMENTS_OPTIONS',
+  // A purchase that continues in the browser (Windows).
+  'checkoutContinuesElsewhere',
+  'isCheckoutElsewhere',
+  'checkoutOpenFailedUrl',
+  'CHECKOUT_OPENED_TEXT',
+  'CHECKOUT_OPEN_FAILED_TEXT',
+  // The web checkout route.
+  'CheckoutRoute',
+  'useCheckoutRedirect',
+  'useCheckoutRequest',
+  'subscriptionCheckoutProps',
+  'parseCheckoutUrl',
+  'resolveCheckoutTarget',
+  'SafeSubscriptionContext',
+  'STUB_SUBSCRIPTION_VALUE',
+  'useSafeSubscription',
+];
+
+/** The `./adapters` entry: the adapter without the pages. */
+const ADAPTERS_EXPORTS = [
+  'configureSubscriptionPayments',
+  'createSubscriptionAdapter',
+  'setSubscriptionUser',
+  'clearSubscriptionUser',
+  'hasSubscriptionUser',
+  'SUBSCRIPTION_PAYMENTS_OPTIONS',
+  'checkoutContinuesElsewhere',
+  'isCheckoutElsewhere',
+  'checkoutOpenFailedUrl',
+  'purchaseFeedback',
+  'CHECKOUT_OPENED_TEXT',
+  'CHECKOUT_OPEN_FAILED_TEXT',
+];
+
+/** The names removed in 0.1.10 (`payments/docs/app-migration.md`, (l)). */
+const REMOVED = [
   'configureRevenueCatAdapter',
   'createRevenueCatAdapter',
   'setRevenueCatUser',
   'clearRevenueCatUser',
   'hasRevenueCatUser',
-  'SafeSubscriptionContext',
-  'STUB_SUBSCRIPTION_VALUE',
-  'useSafeSubscription',
-  'LazySubscriptionProvider',
-];
-
-/** Runtime exports the former React Native package had at its root. */
-const RN_ROOT_EXPORTS = [
-  ...WEB_ROOT_EXPORTS.filter(name => name !== 'LazySubscriptionProvider'),
+  'defaultRevenueCatStore',
   'configureRevenueCatRNAdapter',
   'createRevenueCatRNAdapter',
   'setRevenueCatRNUser',
   'clearRevenueCatRNUser',
   'hasRevenueCatRNUser',
 ];
-
-/** Exports on another entry point, and which one. */
-const MOVED: Record<string, Record<string, unknown>> = {
-  LazySubscriptionProvider: firebase,
-};
 
 const SRC = resolve(__dirname, '../src');
 const PKG = JSON.parse(
@@ -98,13 +129,33 @@ function packagesImportedFrom(entry: string): string[] {
 }
 
 describe('package exports', () => {
-  it.each(WEB_ROOT_EXPORTS)('has the web export %s', name => {
-    const entry = MOVED[name] ?? (root as Record<string, unknown>);
-    expect(entry[name]).toBeDefined();
+  it('has exactly these root exports', () => {
+    expect(Object.keys(root).sort()).toEqual([...ROOT_EXPORTS].sort());
+    expect(Object.keys(firebase)).toEqual(['LazySubscriptionProvider']);
   });
 
-  it.each(RN_ROOT_EXPORTS)('has the former React Native export %s', name => {
-    expect((root as Record<string, unknown>)[name]).toBeDefined();
+  it('has exactly these ./adapters exports', () => {
+    expect(Object.keys(adapters).sort()).toEqual([...ADAPTERS_EXPORTS].sort());
+    expect(PKG.exports['./adapters']).toEqual({
+      types: './dist/adapters/index.d.ts',
+      'react-native': './src/adapters/index.ts',
+      import: './dist/adapters/index.js',
+      default: './dist/adapters/index.js',
+    });
+  });
+
+  it.each(REMOVED)('no longer exports %s', name => {
+    expect(root).not.toHaveProperty(name);
+    expect(adapters).not.toHaveProperty(name);
+  });
+
+  it('keeps the pages’ UI out of the ./adapters entry', () => {
+    // An app's Jest or a non-UI module can load it: no React, no
+    // @sudobility/ui, nothing but the two libraries it maps.
+    expect(packagesImportedFrom(join(SRC, 'adapters', 'index.ts'))).toEqual([
+      '@sudobility/payments',
+      '@sudobility/subscription_lib',
+    ]);
   });
 
   it('declares every entry for web and React Native', () => {

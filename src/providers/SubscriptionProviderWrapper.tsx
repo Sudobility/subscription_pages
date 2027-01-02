@@ -17,7 +17,7 @@ import { InfoType } from '@sudobility/types';
 // refreshSubscription is agnostic business logic (subscription_lib); the
 // RevenueCat user setters are this package's own adapter functions.
 import { refreshSubscription } from '@sudobility/subscription_lib';
-import { setRevenueCatUser, clearRevenueCatUser } from '../adapters';
+import { setSubscriptionUser, clearSubscriptionUser } from '../adapters';
 import { SafeSubscriptionContext } from './SafeSubscriptionContext';
 
 interface SubscriptionProviderWrapperProps {
@@ -61,7 +61,7 @@ function SubscriptionBridge({
       entityIdRef.current = entityId;
       // Set user for both the subscription provider and subscription_lib
       context.initialize(entityId, user.email || undefined);
-      setRevenueCatUser(entityId, user.email || undefined)
+      setSubscriptionUser(entityId, user.email || undefined)
         .then(() => {
           // Refresh subscription_lib data after user is set
           refreshSubscription();
@@ -77,7 +77,7 @@ function SubscriptionBridge({
         });
     } else if (!shouldSetUser && entityIdRef.current) {
       entityIdRef.current = null;
-      void clearRevenueCatUser();
+      void clearSubscriptionUser();
     }
   }, [user, entityId, context]);
 

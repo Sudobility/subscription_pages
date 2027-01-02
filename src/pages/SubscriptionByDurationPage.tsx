@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Row, Text, openUrl } from '@sudobility/ui/components';
+import { Alert, Row, Text, openUrl } from '@sudobility/ui/components';
 import type {
   SubscriptionPlatform,
   SubscriptionPeriod,
@@ -30,6 +30,7 @@ import {
   type FreeTileConfig,
 } from '@sudobility/ui/components/subscription';
 import { CrossPlatformSubscriptionInfo } from '../components/CrossPlatformSubscriptionInfo';
+import { purchaseFeedback } from '../adapters/checkout-elsewhere';
 import { getCurrentSubscriptionPlatform } from './currentPlatform';
 
 export interface SubscriptionByDurationPageProps {
@@ -70,6 +71,14 @@ export interface SubscriptionByDurationPageProps {
    * string if not provided.
    */
   t?: (key: string, fallback: string) => string;
+  /**
+   * If set, open on the duration that holds this package and mark its tile
+   * as selected (the web checkout route: `useCheckoutRequest`). Nothing is
+   * bought until the buyer presses its button.
+   */
+  initialPackageId?: string;
+  /** The offering `initialPackageId` belongs to, when several hold it. */
+  initialOfferId?: string;
 }
 
 export function SubscriptionByDurationPage({
@@ -88,6 +97,8 @@ export function SubscriptionByDurationPage({
   token,
   testMode,
   t: translate,
+  initialPackageId,
+  initialOfferId,
 }: SubscriptionByDurationPageProps) {
   const loc = (key: string, fallback: string) =>
     translate ? translate(key, fallback) : fallback;
@@ -159,10 +170,30 @@ export function SubscriptionByDurationPage({
   const [selectedDuration, setSelectedDuration] =
     useState<SubscriptionPeriod | null>(null);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [purchaseNotice, setPurchaseNotice] = useState<string | null>(null);
   const [isPurchasing, setIsPurchasing] = useState(false);
 
+  const isInitialPackage = (pkg: { offerId: string; packageId: string }) =>
+    initialPackageId !== undefined &&
+    pkg.packageId === initialPackageId &&
+    (initialOfferId === undefined || pkg.offerId === initialOfferId);
+  // The duration of the package the page was opened on, until the buyer
+  // picks another.
+  const initialDuration =
+    initialPackageId === undefined
+      ? undefined
+      : availableDurations.find(duration =>
+          (packagesByDuration[duration] ?? []).some(pkg =>
+            isInitialPackage({
+              offerId: pkg.offerId,
+              packageId: pkg.package.packageId,
+            })
+          )
+        );
+
   // Set default duration once available
-  const activeDuration = selectedDuration ?? availableDurations[0] ?? null;
+  const activeDuration =
+    selectedDuration ?? initialDuration ?? availableDurations[0] ?? null;
 
   const isLoading = isLoadingPackages || isLoadingSubscription;
   const error = packagesError || subscriptionError;
@@ -171,6 +202,7 @@ export function SubscriptionByDurationPage({
     try {
       setIsPurchasing(true);
       setPurchaseError(null);
+      setPurchaseNotice(null);
       const service = getSubscriptionInstance();
       await service.purchase({
         packageId,
@@ -179,7 +211,11 @@ export function SubscriptionByDurationPage({
       });
       await refreshSubscription();
     } catch (err) {
-      setPurchaseError(err instanceof Error ? err.message : 'Purchase failed');
+      // Checkout went on outside the app (Windows: the adapter opened the
+      // web checkout): something to tell the buyer, not a failure.
+      const feedback = purchaseFeedback(err, loc);
+      setPurchaseNotice(feedback.notice);
+      setPurchaseError(feedback.error);
     } finally {
       setIsPurchasing(false);
     }
@@ -349,19 +385,30 @@ export function SubscriptionByDurationPage({
       currentStatus={currentStatusConfig}
       freeTileConfig={getFreeTileConfig()}
       aboveProducts={
-        availableDurations.length > 1 ? (
-          <Row justify='center' className='mb-6'>
-            <SegmentedControl
-              options={availableDurations.map(d => ({
-                value: d,
-                label: loc(d, d.charAt(0).toUpperCase() + d.slice(1)),
-              }))}
-              value={activeDuration ?? availableDurations[0]}
-              onChange={value =>
-                setSelectedDuration(value as SubscriptionPeriod)
-              }
-            />
-          </Row>
+        purchaseNotice || availableDurations.length > 1 ? (
+          <>
+            {purchaseNotice && (
+              <Alert
+                variant='info'
+                description={purchaseNotice}
+                className='mb-4'
+              />
+            )}
+            {availableDurations.length > 1 && (
+              <Row justify='center' className='mb-6'>
+                <SegmentedControl
+                  options={availableDurations.map(d => ({
+                    value: d,
+                    label: loc(d, d.charAt(0).toUpperCase() + d.slice(1)),
+                  }))}
+                  value={activeDuration ?? availableDurations[0]}
+                  onChange={value =>
+                    setSelectedDuration(value as SubscriptionPeriod)
+                  }
+                />
+              </Row>
+            )}
+          </>
         ) : undefined
       }
     >
@@ -391,7 +438,10 @@ export function SubscriptionByDurationPage({
               pkg.package.product ? `/${pkg.package.product.period}` : undefined
             }
             features={features}
-            isSelected={false}
+            isSelected={isInitialPackage({
+              offerId: pkg.offerId,
+              packageId: pkg.package.packageId,
+            })}
             onSelect={() => {}}
             isCurrentPlan={!!isCurrentPlan}
             ctaButton={cta}

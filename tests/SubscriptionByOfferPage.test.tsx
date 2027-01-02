@@ -6,6 +6,7 @@
  * components of `@sudobility/ui/components`; the subscription primitives are
  * stubbed to expose what the page hands them.
  */
+import { checkoutContinuesElsewhere } from '../src/adapters/checkout-elsewhere';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { SubscriptionByOfferPage } from '../src/pages/SubscriptionByOfferPage';
 import { render, firePress } from './test-utils';
@@ -454,6 +455,134 @@ describe('SubscriptionByOfferPage', () => {
 
     expect(getByTestId('error').textContent).toBe('Payment failed');
     expect(mockRefreshSubscription).not.toHaveBeenCalled();
+  });
+
+  it('shows a checkout that continues elsewhere as a notice, not an error', async () => {
+    givenOfferings();
+    givenPackages(mockOfferings[0].packages);
+    givenSubscription();
+
+    mockGetSubscriptionInstance.mockReturnValue({
+      purchase: vi
+        .fn()
+        .mockRejectedValue(
+          checkoutContinuesElsewhere('Checkout continues in your browser.')
+        ),
+    });
+
+    const { getByTestId, getByText, queryByTestId } = await render(
+      <SubscriptionByOfferPage onNavigateToLogin={() => {}} userId='user-1' />
+    );
+
+    await firePress(getByTestId('segment-basic'));
+    await firePress(getByText('$4.99 · Subscribe'));
+
+    expect(queryByTestId('error')).toBeNull();
+    expect(getByTestId('above-products').textContent).toContain(
+      'Checkout continues in your browser.'
+    );
+    // Nothing was bought here, so nothing is re-read on the spot.
+    expect(mockRefreshSubscription).not.toHaveBeenCalled();
+    // The plans stay on offer.
+    expect(getByText('$4.99 · Subscribe')).toBeTruthy();
+  });
+
+  it('says the adapter’s own checkout notice in the host’s language', async () => {
+    givenOfferings();
+    givenPackages(mockOfferings[0].packages);
+    givenSubscription();
+    mockGetSubscriptionInstance.mockReturnValue({
+      purchase: vi.fn().mockRejectedValue(
+        checkoutContinuesElsewhere('Checkout opened in your browser.', {
+          localized: false,
+        })
+      ),
+    });
+
+    const { getByTestId, getByText, queryByTestId, rerender } = await render(
+      <SubscriptionByOfferPage onNavigateToLogin={() => {}} userId='user-1' />
+    );
+    await firePress(getByTestId('segment-basic'));
+    await firePress(getByText('$4.99 · Subscribe'));
+    expect(queryByTestId('error')).toBeNull();
+    expect(getByTestId('above-products').textContent).toContain(
+      'Checkout opened in your browser. Sign in there with this account to subscribe; your subscription updates when you return.'
+    );
+
+    await rerender(
+      <SubscriptionByOfferPage
+        onNavigateToLogin={() => {}}
+        userId='user-1'
+        t={(key, fallback) =>
+          key === 'checkout_opened' ? 'Im Browser geöffnet.' : fallback
+        }
+      />
+    );
+    await firePress(getByText('$4.99 · Subscribe'));
+    expect(getByTestId('above-products').textContent).toContain(
+      'Im Browser geöffnet.'
+    );
+  });
+
+  it('says a browser that did not open as an error, in the host’s language', async () => {
+    givenOfferings();
+    givenPackages(mockOfferings[0].packages);
+    givenSubscription();
+    mockGetSubscriptionInstance.mockReturnValue({
+      purchase: vi.fn().mockRejectedValue(
+        Object.assign(new Error('Could not open the checkout'), {
+          code: 'browser-open-failed',
+          url: 'https://example.com/en/checkout?kind=subscription',
+        })
+      ),
+    });
+
+    const { getByTestId, getByText } = await render(
+      <SubscriptionByOfferPage
+        onNavigateToLogin={() => {}}
+        userId='user-1'
+        t={(key, fallback) =>
+          key === 'checkout_open_failed' ? 'Nicht geöffnet: {{url}}' : fallback
+        }
+      />
+    );
+    await firePress(getByTestId('segment-basic'));
+    await firePress(getByText('$4.99 · Subscribe'));
+    expect(getByTestId('error').textContent).toBe(
+      'Nicht geöffnet: https://example.com/en/checkout?kind=subscription'
+    );
+  });
+
+  it('outlines the package it was opened on (the checkout route)', async () => {
+    givenOfferings();
+    givenPackages(mockOfferings[0].packages);
+    givenSubscription();
+
+    const { getByText } = await render(
+      <SubscriptionByOfferPage
+        onNavigateToLogin={() => {}}
+        userId='user-1'
+        initialOfferId='basic'
+        initialPackageId='basic_monthly'
+      />
+    );
+    expect(getByText('Monthly').closest('.border-primary')).not.toBeNull();
+    // Nothing is bought by arriving.
+    expect(mockGetSubscriptionInstance).not.toHaveBeenCalled();
+  });
+
+  it('outlines nothing without an initial package', async () => {
+    givenOfferings();
+    givenPackages(mockOfferings[0].packages);
+    givenSubscription();
+    const { getByText } = await render(
+      <SubscriptionByOfferPage
+        onNavigateToLogin={() => {}}
+        userId='user-1'
+        initialOfferId='basic'
+      />
+    );
+    expect(getByText('Monthly').closest('.border-primary')).toBeNull();
   });
 
   it('uses custom title', async () => {

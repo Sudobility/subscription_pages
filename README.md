@@ -14,12 +14,14 @@ Published to **GitHub Packages** (`@sudobility:registry=https://npm.pkg.github.c
 ## Peers
 
 - always: `react`, `@sudobility/ui`, `@sudobility/subscription_lib`
-  (and its `@tanstack/react-query`), `@sudobility/types`, plus what
+  (and its `@tanstack/react-query`), `@sudobility/payments`,
+  `@sudobility/types`, plus what
   `@sudobility/ui/components` needs on the platform: `@sudobility/components`
   and `@sudobility/design` on web; `@sudobility/components-rn`,
   `react-native` and `nativewind` on React Native;
-- the SDK you bill through (optional, loaded on first use):
-  `react-native-purchases` (store) or `@revenuecat/purchases-js` (web);
+- the SDK you bill through (optional; `@sudobility/payments` loads it on
+  first use): `react-native-purchases` (store) or
+  `@revenuecat/purchases-js` (web, Windows);
 - for `/firebase` only: `@sudobility/auth_lib` and `@sudobility/di`.
 
 ## Exports
@@ -28,37 +30,102 @@ Published to **GitHub Packages** (`@sudobility:registry=https://npm.pkg.github.c
 | ----- | ------ | ------- |
 | `.` | `SubscriptionByDurationPage` (+ `Props`) | Paywall grouping packages by billing period, with a segmented control |
 | `.` | `SubscriptionByOfferPage` (+ `Props`) | Paywall by offering (Free + each offering), with a per-offering duration list |
-| `.` | `configureRevenueCatAdapter`, `createRevenueCatAdapter` | The adapter for `initializeSubscription` |
-| `.` | `setRevenueCatUser`, `clearRevenueCatUser`, `hasRevenueCatUser` | The RevenueCat app user (login / logout) |
-| `.` | `defaultRevenueCatStore`, `RevenueCatStore`, `RevenueCatAdapterOptions`, `RevenueCatConfigureOptions` | How this device bills |
+| `.` | `configureSubscriptionPayments`, `createSubscriptionAdapter` (+ `SubscriptionPaymentsConfig`, `SubscriptionAdapterOptions`) | Every platform's key at once, and the adapter for `initializeSubscription` |
+| `.` | `setSubscriptionUser`, `clearSubscriptionUser`, `hasSubscriptionUser` | The RevenueCat app user (login / logout) |
+| `.` | `CheckoutRoute`, `useCheckoutRedirect`, `useCheckoutRequest`, `subscriptionCheckoutProps`, `parseCheckoutUrl`, `resolveCheckoutTarget` | The web `/<lang>/checkout` route a Windows app sends buyers to |
+| `.` | `isCheckoutElsewhere`, `checkoutContinuesElsewhere`, `checkoutOpenFailedUrl`, `CHECKOUT_OPENED_TEXT`, `CHECKOUT_OPEN_FAILED_TEXT` | The Windows "checkout continues in the browser" rejection, for a page of the app's own |
+| `.` | `SUBSCRIPTION_PAYMENTS_OPTIONS` | What `configureSubscriptionPayments` gives `@sudobility/payments` beside the keys |
 | `.` | `getCurrentSubscriptionPlatform` | The `SubscriptionPlatform` this build runs on |
 | `.` | `SafeSubscriptionContext`, `useSafeSubscription`, `STUB_SUBSCRIPTION_VALUE`, `SubscriptionContextValue` | Subscription context with stub defaults |
-| `.` | `configureRevenueCatRNAdapter`, `createRevenueCatRNAdapter`, `setRevenueCatRNUser`, `clearRevenueCatRNUser`, `hasRevenueCatRNUser`, `RevenueCatRNAdapterOptions` | **Deprecated** subscription_pages_rn names (always the store) |
+| `./adapters` | the adapter functions and types above, `SUBSCRIPTION_PAYMENTS_OPTIONS`, the checkout-elsewhere helpers, `purchaseFeedback` | The adapter without the pages: no `@sudobility/ui`, no React (a non-UI module, an app's Jest test) |
 | `./firebase` | `LazySubscriptionProvider` (+ `Props`) | Mounts the subscription provider for a signed-in Firebase user, a stub otherwise |
 
 ## Billing
 
-`createRevenueCatAdapter` bills the way the device does:
+The adapter is built on `@sudobility/payments`, which reaches the store of
+the platform and loads its SDK. The platform decides; an app does not
+choose:
 
 - **store** on iOS, Android and macOS (`react-native-purchases`);
 - **web** in a browser and on Windows (RevenueCat Web Billing,
-  `@revenuecat/purchases-js`; Windows has no store).
-
-Pass `{ store: 'web' | 'store' }` to `configureRevenueCatAdapter` (or
-`createRevenueCatAdapter`) to override it. Configure with the key that
-matches: the store key, or the Web Billing key.
+  `@revenuecat/purchases-js`; Windows has no store, and checks out in the
+  browser).
 
 ```ts
-import { configureRevenueCatAdapter, createRevenueCatAdapter } from '@sudobility/subscription_pages';
+import {
+  configureSubscriptionPayments,
+  createSubscriptionAdapter,
+  setSubscriptionUser,
+  clearSubscriptionUser,
+} from '@sudobility/subscription_pages';
 import { initializeSubscription } from '@sudobility/subscription_lib';
 
-configureRevenueCatAdapter(REVENUECAT_API_KEY);
+// Once, at start-up. Every platform's key at once; this platform's is used.
+configureSubscriptionPayments({
+  keys: { ios, macos, android, web, windows },
+  siteUrl: 'https://example.com', // Windows opens its checkout here
+});
 initializeSubscription({
-  // usesNativeIap: let an anonymous store user subscribe (store only).
-  adapter: createRevenueCatAdapter({ usesNativeIap: true }),
+  adapter: createSubscriptionAdapter({
+    language: () => i18n.language, // Windows: the checkout route's language
+  }),
   freeTier: { packageId: 'free', name: 'Free' },
 });
+
+// On sign-in / sign-out (or let subscription_lib call the adapter's setUserId).
+await setSubscriptionUser(user.uid, user.email);
+await clearSubscriptionUser();
 ```
+
+An app names no store and has no per-platform file for this.
+`createSubscriptionAdapter`'s `usesNativeIap` (whether an anonymous app user
+can subscribe) defaults to the platform: true on iOS, Android and macOS,
+where the store account is the buyer, false on the web and Windows. Pass
+`usesNativeIap: false` to require sign-in everywhere.
+
+**Windows.** The adapter's `purchase` opens
+`<siteUrl>/<lang>/checkout?kind=subscription&workspace=…&package=…&offering=…`
+in the browser and rejects with `checkoutContinuesElsewhere`. Both pages
+show that as an info notice above the plans, never as an error, in the
+host's language: they ask `t` for `checkout_opened` and, when the browser
+could not be opened, `checkout_open_failed` (`{{url}}` is the address),
+with English fallbacks. When the app is active again within 30 minutes
+`configureSubscriptionPayments` calls `refreshSubscription()`. No app code
+is involved. Options for Windows: `language`, `workspaceId`, and (for an
+app without these pages) `checkoutOpenedMessage`,
+`checkoutOpenFailedMessage`.
+
+**The web checkout route.** A web app serves `/<lang>/checkout`:
+
+```tsx
+<Route path="checkout" element={
+  <CheckoutRoute location={location} subscriptionPath="subscription"
+    navigate={path => navigate(path, { replace: true })} />
+} />
+
+// on the subscription page
+const request = useCheckoutRequest(location);
+<SubscriptionByOfferPage {...props} {...subscriptionCheckoutProps(request)} />
+```
+
+`CheckoutRoute` sends the buyer to `/<lang>/<subscriptionPath>?kind=…&package=…`
+(`creditsPath` for an app that also sells credits; `onWorkspace`, `enabled`,
+`fallbackPath`); the page opens on that offering with the package outlined
+(`initialOfferId`, `initialPackageId`). Without a `language` prop the
+language is the URL's own (the path's first segment), `en` only when it
+has none. Nothing is bought by arriving.
+Sign-in and workspace switching stay with the app.
+
+**0.1.10 is a breaking release for anyone on the former names.** They
+are removed: `configureRevenueCatAdapter`, `createRevenueCatAdapter`,
+`setRevenueCatUser`, `clearRevenueCatUser`, `hasRevenueCatUser`,
+`defaultRevenueCatStore`, the `…RevenueCatRN…` set, and the types
+`RevenueCatStore`, `RevenueCatAdapterOptions`, `RevenueCatConfigureOptions`,
+`RevenueCatRNAdapterOptions`; so is the `store` option (the platform
+decides). `@sudobility/payments` `docs/app-migration.md` has the recipe
+and, in section (l), the replacement for each name. Note that
+`createSubscriptionAdapter` defaults `usesNativeIap` to the platform,
+where `createRevenueCatAdapter` defaulted to false.
 
 The store backend returns no offerings until a user is set; the pages refetch
 once the user settles. Web billing loads the catalog anonymously.
@@ -139,14 +206,14 @@ instead of the purchase UI.
   from `@sudobility/subscription_pages/firebase` (unchanged path suffix).
   Change the Tailwind `content` path.
 - `configureRevenueCatRNAdapter` / `createRevenueCatRNAdapter({ usesNativeIap })`
-  still work (deprecated); replace them with `configureRevenueCatAdapter` /
-  `createRevenueCatAdapter({ usesNativeIap })`, which pick the store on
-  iOS/Android/macOS and web billing on Windows by themselves.
+  are gone (0.1.10): use `configureSubscriptionPayments({ keys, siteUrl })` /
+  `createSubscriptionAdapter()`, which bill through the store on
+  iOS/Android/macOS and Web Billing on Windows by themselves.
 
 ## Migrating from `@sudobility/subscription_pages` 0.0.x (web)
 
 - `LazySubscriptionProvider` moved to `@sudobility/subscription_pages/firebase`.
-- `clearRevenueCatUser` returns a promise.
+- `clearRevenueCatUser` is now `clearSubscriptionUser`, and returns a promise.
 - The default `currentPlatform` is still Web in a browser.
 - Peers: `@sudobility/ui` added; `@sudobility/components`, `@sudobility/design`
   and `react-dom` are no longer this package's peers (`@sudobility/ui`'s);

@@ -11,25 +11,43 @@ export {
   getCurrentSubscriptionPlatform,
 } from './pages';
 
-// RevenueCat adapter (implements subscription_lib's SubscriptionAdapter).
-// Inject via initializeSubscription({ adapter: createRevenueCatAdapter() }).
+// The RevenueCat adapter (subscription_lib's SubscriptionAdapter), over
+// @sudobility/payments:
+//   configureSubscriptionPayments({ keys, siteUrl });
+//   initializeSubscription({ adapter: createSubscriptionAdapter() });
+// Also at `@sudobility/subscription_pages/adapters`, without the pages.
 export {
-  configureRevenueCatAdapter,
-  createRevenueCatAdapter,
-  setRevenueCatUser,
-  clearRevenueCatUser,
-  hasRevenueCatUser,
-  defaultRevenueCatStore,
-  type RevenueCatStore,
-  type RevenueCatAdapterOptions,
-  type RevenueCatConfigureOptions,
-  configureRevenueCatRNAdapter,
-  createRevenueCatRNAdapter,
-  setRevenueCatRNUser,
-  clearRevenueCatRNUser,
-  hasRevenueCatRNUser,
-  type RevenueCatRNAdapterOptions,
+  configureSubscriptionPayments,
+  createSubscriptionAdapter,
+  setSubscriptionUser,
+  clearSubscriptionUser,
+  hasSubscriptionUser,
+  type SubscriptionPaymentsConfig,
+  type SubscriptionAdapterOptions,
+  SUBSCRIPTION_PAYMENTS_OPTIONS,
+  checkoutContinuesElsewhere,
+  isCheckoutElsewhere,
+  checkoutOpenFailedUrl,
+  CHECKOUT_OPENED_TEXT,
+  CHECKOUT_OPEN_FAILED_TEXT,
+  type CheckoutElsewhereError,
 } from './adapters';
+
+// The web checkout route (`/<lang>/checkout`), where Windows sends buyers.
+export {
+  CheckoutRoute,
+  useCheckoutRedirect,
+  useCheckoutRequest,
+  subscriptionCheckoutProps,
+  parseCheckoutUrl,
+  resolveCheckoutTarget,
+  type CheckoutRedirect,
+  type CheckoutRedirectOptions,
+  type CheckoutRequest,
+  type CheckoutTarget,
+  type CheckoutTargetOptions,
+  type CheckoutUrlInput,
+} from './checkout';
 
 export {
   SafeSubscriptionContext,

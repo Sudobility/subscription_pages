@@ -6,6 +6,7 @@
  * components of `@sudobility/ui/components`; the subscription primitives are
  * stubbed to expose what the page hands them.
  */
+import { checkoutContinuesElsewhere } from '../src/adapters/checkout-elsewhere';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { SubscriptionByDurationPage } from '../src/pages/SubscriptionByDurationPage';
 import { render, firePress } from './test-utils';
@@ -423,6 +424,34 @@ describe('SubscriptionByDurationPage', () => {
     expect(mockRefreshSubscription).not.toHaveBeenCalled();
   });
 
+  it('shows a checkout that continues elsewhere as a notice, not an error', async () => {
+    givenPackages();
+    givenSubscription();
+
+    mockGetSubscriptionInstance.mockReturnValue({
+      purchase: vi
+        .fn()
+        .mockRejectedValue(
+          checkoutContinuesElsewhere('Checkout continues in your browser.')
+        ),
+    });
+
+    const { getByText, getByTestId, queryByTestId } = await render(
+      <SubscriptionByDurationPage
+        onNavigateToLogin={() => {}}
+        userId='user-1'
+      />
+    );
+
+    await firePress(getByText('Subscribe'));
+
+    expect(queryByTestId('error')).toBeNull();
+    expect(getByTestId('above-products').textContent).toContain(
+      'Checkout continues in your browser.'
+    );
+    expect(mockRefreshSubscription).not.toHaveBeenCalled();
+  });
+
   it('renders segmented control with multiple durations', async () => {
     givenPackages({ monthly: [monthlyPkg], yearly: [yearlyPkg] });
     givenSubscription();
@@ -690,6 +719,58 @@ describe('SubscriptionByDurationPage', () => {
       );
 
       expect(refetchPackages).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('opened on a package (the checkout route)', () => {
+    it('opens on the duration that holds it and marks its tile', async () => {
+      givenPackages({ monthly: [monthlyPkg], yearly: [yearlyPkg] });
+      givenSubscription();
+      MockSubscriptionTile.mockClear();
+
+      const { getByTestId, queryByTestId } = await render(
+        <SubscriptionByDurationPage
+          onNavigateToLogin={() => {}}
+          userId='user-1'
+          initialPackageId='pro_yearly'
+          initialOfferId='default'
+        />
+      );
+
+      expect(queryByTestId('tile-pro_monthly')).toBeNull();
+      expect(getByTestId('tile-pro_yearly')).toBeTruthy();
+      expect(getByTestId('segment-yearly').getAttribute('data-selected')).toBe(
+        'true'
+      );
+      expect(MockSubscriptionTile.mock.lastCall![0]).toMatchObject({
+        id: 'pro_yearly',
+        isSelected: true,
+      });
+
+      // The buyer can still pick another duration.
+      await firePress(getByTestId('segment-monthly'));
+      expect(getByTestId('tile-pro_monthly')).toBeTruthy();
+      expect(MockSubscriptionTile.mock.lastCall![0]).toMatchObject({
+        id: 'pro_monthly',
+        isSelected: false,
+      });
+    });
+
+    it('ignores a package of another offering, or one it does not have', async () => {
+      givenPackages({ monthly: [monthlyPkg], yearly: [yearlyPkg] });
+      givenSubscription();
+      MockSubscriptionTile.mockClear();
+
+      const { getByTestId } = await render(
+        <SubscriptionByDurationPage
+          onNavigateToLogin={() => {}}
+          userId='user-1'
+          initialPackageId='pro_yearly'
+          initialOfferId='other'
+        />
+      );
+      expect(getByTestId('tile-pro_monthly')).toBeTruthy();
+      expect(MockSubscriptionTile.mock.lastCall![0].isSelected).toBe(false);
     });
   });
 });

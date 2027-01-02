@@ -12,6 +12,7 @@
 
 import { useState, useEffect, type ReactNode } from 'react';
 import {
+  Alert,
   Button,
   Column,
   FadeInUp,
@@ -43,6 +44,7 @@ import {
   type FreeTileConfig,
 } from '@sudobility/ui/components/subscription';
 import { CrossPlatformSubscriptionInfo } from '../components/CrossPlatformSubscriptionInfo';
+import { purchaseFeedback } from '../adapters/checkout-elsewhere';
 import { getCurrentSubscriptionPlatform } from './currentPlatform';
 
 export interface SubscriptionByOfferPageProps {
@@ -91,6 +93,13 @@ export interface SubscriptionByOfferPageProps {
    * Must match an offering identifier from RevenueCat.
    */
   initialOfferId?: string;
+  /**
+   * If set, the row of this package is outlined in the offering that is
+   * open (the web checkout route: `useCheckoutRequest`; pass the request's
+   * offering as `initialOfferId`). Nothing is bought until the buyer
+   * presses its button.
+   */
+  initialPackageId?: string;
 }
 
 /**
@@ -162,6 +171,7 @@ export function SubscriptionByOfferPage({
   t: translate,
   renderOfferingContent,
   initialOfferId,
+  initialPackageId,
 }: SubscriptionByOfferPageProps) {
   const loc = (key: string, fallback: string) =>
     translate ? translate(key, fallback) : fallback;
@@ -238,6 +248,7 @@ export function SubscriptionByOfferPage({
   }, [initialOfferId]);
 
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [purchaseNotice, setPurchaseNotice] = useState<string | null>(null);
   const [isPurchasing, setIsPurchasing] = useState(false);
 
   // Always call useOfferingPackages (hooks can't be conditional).
@@ -259,6 +270,7 @@ export function SubscriptionByOfferPage({
     try {
       setIsPurchasing(true);
       setPurchaseError(null);
+      setPurchaseNotice(null);
       const service = getSubscriptionInstance();
       await service.purchase({
         packageId,
@@ -267,7 +279,11 @@ export function SubscriptionByOfferPage({
       });
       await refreshSubscription();
     } catch (err) {
-      setPurchaseError(err instanceof Error ? err.message : 'Purchase failed');
+      // Checkout went on outside the app (Windows: the adapter opened the
+      // web checkout): something to tell the buyer, not a failure.
+      const feedback = purchaseFeedback(err, loc);
+      setPurchaseNotice(feedback.notice);
+      setPurchaseError(feedback.error);
     } finally {
       setIsPurchasing(false);
     }
@@ -454,14 +470,25 @@ export function SubscriptionByOfferPage({
       currentStatus={currentStatusConfig}
       freeTileConfig={isFreeSelected ? getFreeTileConfig() : undefined}
       aboveProducts={
-        segmentOptions.length > 1 ? (
-          <Row justify='center' className='mb-6'>
-            <SegmentedControl
-              options={segmentOptions}
-              value={selectedSegment}
-              onChange={setSelectedSegment}
-            />
-          </Row>
+        purchaseNotice || segmentOptions.length > 1 ? (
+          <>
+            {purchaseNotice && (
+              <Alert
+                variant='info'
+                description={purchaseNotice}
+                className='mb-4'
+              />
+            )}
+            {segmentOptions.length > 1 && (
+              <Row justify='center' className='mb-6'>
+                <SegmentedControl
+                  options={segmentOptions}
+                  value={selectedSegment}
+                  onChange={setSelectedSegment}
+                />
+              </Row>
+            )}
+          </>
         ) : undefined
       }
     >
@@ -493,6 +520,11 @@ export function SubscriptionByOfferPage({
                   subscription?.isActive &&
                   subscription.packageId === pkg.packageId &&
                   subscription.offeringId === selectedSegment;
+                const isInitialPackage =
+                  initialPackageId !== undefined &&
+                  pkg.packageId === initialPackageId &&
+                  (initialOfferId === undefined ||
+                    initialOfferId === selectedSegment);
                 const savings =
                   basePkg && pkg.packageId !== basePkg.packageId
                     ? calcSavingsPercent(basePkg, pkg)
@@ -510,7 +542,9 @@ export function SubscriptionByOfferPage({
                       'rounded-xl p-4',
                       isCurrentPlan
                         ? 'border-2 border-primary bg-primary/10'
-                        : 'border border-border bg-card'
+                        : isInitialPackage
+                          ? 'border-2 border-primary bg-card'
+                          : 'border border-border bg-card'
                     )}
                   >
                     {/* Left: duration title + savings subtitle */}

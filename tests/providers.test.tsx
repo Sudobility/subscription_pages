@@ -31,8 +31,8 @@ const mocks = vi.hoisted(() => {
     useAuthUser: vi.fn(),
     providerProps: vi.fn(),
     refreshSubscription: vi.fn(),
-    setRevenueCatUser: vi.fn(),
-    clearRevenueCatUser: vi.fn(),
+    setSubscriptionUser: vi.fn(),
+    clearSubscriptionUser: vi.fn(),
     getInfoService: vi.fn(),
     show: vi.fn(),
   };
@@ -60,8 +60,9 @@ vi.mock('@sudobility/di/info', () => ({
 }));
 
 vi.mock('../src/adapters', () => ({
-  setRevenueCatUser: (...args: unknown[]) => mocks.setRevenueCatUser(...args),
-  clearRevenueCatUser: () => mocks.clearRevenueCatUser(),
+  setSubscriptionUser: (...args: unknown[]) =>
+    mocks.setSubscriptionUser(...args),
+  clearSubscriptionUser: () => mocks.clearSubscriptionUser(),
 }));
 
 const realUser = {
@@ -138,8 +139,8 @@ describe('LazySubscriptionProvider', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.setRevenueCatUser.mockResolvedValue(undefined);
-    mocks.clearRevenueCatUser.mockResolvedValue(undefined);
+    mocks.setSubscriptionUser.mockResolvedValue(undefined);
+    mocks.clearSubscriptionUser.mockResolvedValue(undefined);
     mocks.getInfoService.mockReturnValue({ show: mocks.show });
   });
 
@@ -154,7 +155,7 @@ describe('LazySubscriptionProvider', () => {
 
     expect(getByTestId('probe').textContent).toBe('stub');
     expect(mocks.providerProps).not.toHaveBeenCalled();
-    expect(mocks.setRevenueCatUser).not.toHaveBeenCalled();
+    expect(mocks.setSubscriptionUser).not.toHaveBeenCalled();
   });
 
   it('provides the stub for an anonymous user', async () => {
@@ -193,7 +194,7 @@ describe('LazySubscriptionProvider', () => {
       'entity-1',
       'ada@example.com'
     );
-    expect(mocks.setRevenueCatUser).toHaveBeenCalledWith(
+    expect(mocks.setSubscriptionUser).toHaveBeenCalledWith(
       'entity-1',
       'ada@example.com'
     );
@@ -214,7 +215,7 @@ describe('LazySubscriptionProvider', () => {
     await flushPromises();
 
     expect(mocks.context.initialize).toHaveBeenCalledTimes(1);
-    expect(mocks.setRevenueCatUser).toHaveBeenCalledTimes(1);
+    expect(mocks.setSubscriptionUser).toHaveBeenCalledTimes(1);
   });
 
   it('passes no email for a user without one', async () => {
@@ -233,7 +234,10 @@ describe('LazySubscriptionProvider', () => {
       'entity-1',
       undefined
     );
-    expect(mocks.setRevenueCatUser).toHaveBeenCalledWith('entity-1', undefined);
+    expect(mocks.setSubscriptionUser).toHaveBeenCalledWith(
+      'entity-1',
+      undefined
+    );
   });
 
   it('sets no RevenueCat user until there is an entity', async () => {
@@ -247,8 +251,8 @@ describe('LazySubscriptionProvider', () => {
 
     expect(getByTestId('probe').textContent).toBe('provider');
     expect(mocks.context.initialize).not.toHaveBeenCalled();
-    expect(mocks.setRevenueCatUser).not.toHaveBeenCalled();
-    expect(mocks.clearRevenueCatUser).not.toHaveBeenCalled();
+    expect(mocks.setSubscriptionUser).not.toHaveBeenCalled();
+    expect(mocks.clearSubscriptionUser).not.toHaveBeenCalled();
   });
 
   it('clears the RevenueCat user when the entity goes away', async () => {
@@ -260,7 +264,7 @@ describe('LazySubscriptionProvider', () => {
       </LazySubscriptionProvider>
     );
     await flushPromises();
-    expect(mocks.clearRevenueCatUser).not.toHaveBeenCalled();
+    expect(mocks.clearSubscriptionUser).not.toHaveBeenCalled();
 
     await rerender(
       <LazySubscriptionProvider apiKey='rc_key'>
@@ -268,7 +272,7 @@ describe('LazySubscriptionProvider', () => {
       </LazySubscriptionProvider>
     );
 
-    expect(mocks.clearRevenueCatUser).toHaveBeenCalledTimes(1);
+    expect(mocks.clearSubscriptionUser).toHaveBeenCalledTimes(1);
   });
 
   it('switches the RevenueCat user when the entity changes', async () => {
@@ -286,7 +290,7 @@ describe('LazySubscriptionProvider', () => {
     );
     await flushPromises();
 
-    expect(mocks.setRevenueCatUser).toHaveBeenLastCalledWith(
+    expect(mocks.setSubscriptionUser).toHaveBeenLastCalledWith(
       'entity-2',
       'ada@example.com'
     );
@@ -295,7 +299,7 @@ describe('LazySubscriptionProvider', () => {
 
   it('reports a failed RevenueCat login through the info service', async () => {
     givenSignedIn();
-    mocks.setRevenueCatUser.mockRejectedValue(new Error('logIn failed'));
+    mocks.setSubscriptionUser.mockRejectedValue(new Error('logIn failed'));
 
     await render(
       <LazySubscriptionProvider apiKey='rc_key' entityId='entity-1'>
